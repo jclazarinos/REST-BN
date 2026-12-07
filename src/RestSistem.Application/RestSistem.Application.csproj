@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Aplicación: casos de uso (servicios), DTOs e interfaces. Depende solo de Domain. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RestSistem.Domain\RestSistem.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RestSistem.UnitTests" />
+  </ItemGroup>
+</Project>

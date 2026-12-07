@@ -1,0 +1,313 @@
+# Modelo de datos: RestSistem
+
+> Estado: **v3 aprobada** por el dueño del producto (2026-12-06). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
+> Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
+
+Todas las tablas tienen `id uuid PK` (Guid v7), `creado_en timestamptz` y `actualizado_en timestamptz NULL` (heredadas de `Entidad`).
+Nombres en `snake_case`. Enums guardados como `varchar`. Dinero siempre en `numeric(10,2)`.
+✅ = ya existe · 🆕 = fase 1 · 🔮 = fase 2
+
+## Mapa por módulos (23 tablas en fase 1 + 4 en fase 2)
+
+```
+ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPROBANTES          SERVICIOS EXTERNOS
+──────────        ─────────────         ──────────────────         ────────────────────         ──────────────────
+locales           categorias ✅         mesas                      turnos_caja                  documentos_consultados
+usuarios ✅       productos             pedidos                    cuentas                      comprobante_envios
+refresh_tokens ✅ producto_locales      pedido_detalles            cuenta_items
+roles                                   entregas                   pagos                        FASE 2 🔮
+permisos                                                           series_comprobante           clientes, promociones,
+rol_permisos                                                       comprobantes                 promocion_locales,
+usuario_locales                                                    comprobante_detalles         reservas
+```
+
+## Diagrama de relaciones
+
+```mermaid
+erDiagram
+    locales ||--o{ usuario_locales : ""
+    usuarios ||--o{ usuario_locales : ""
+    roles ||--o{ usuario_locales : ""
+    roles ||--o{ rol_permisos : ""
+    permisos ||--o{ rol_permisos : ""
+    usuarios ||--o{ refresh_tokens : ""
+
+    categorias ||--o{ productos : ""
+    productos ||--o{ producto_locales : "se ofrece en"
+    locales ||--o{ producto_locales : ""
+
+    locales ||--o{ mesas : ""
+    locales ||--o{ pedidos : ""
+    mesas |o--o{ pedidos : ""
+    usuarios ||--o{ pedidos : "mesero"
+    pedidos ||--|{ pedido_detalles : ""
+    productos ||--o{ pedido_detalles : ""
+    pedidos ||--o| entregas : "delivery"
+
+    pedidos ||--|{ cuentas : "se divide en"
+    cuentas ||--o{ cuenta_items : ""
+    pedido_detalles ||--o{ cuenta_items : ""
+    cuentas ||--o{ pagos : ""
+    turnos_caja ||--o{ pagos : ""
+    locales ||--o{ turnos_caja : ""
+    cuentas ||--o{ comprobantes : ""
+    comprobantes ||--|{ comprobante_detalles : ""
+    comprobantes ||--o{ comprobante_envios : "envíos a SUNAT"
+    locales ||--o{ series_comprobante : ""
+```
+
+---
+
+## 1. Acceso: locales, personal y permisos
+
+### 🆕 `locales`
+| Columna | Tipo | Regla |
+|---|---|---|
+| nombre | varchar(100) | único |
+| direccion | varchar(250) | también es la dirección del establecimiento en los comprobantes |
+| telefono | varchar(20) NULL | |
+| codigo_sunat | varchar(4) NULL | código de establecimiento anexo ante SUNAT |
+| delivery_habilitado | boolean | funcionalidad activada o desactivada para este local |
+| reservas_habilitadas | boolean | ídem (fase 2) |
+| activo | boolean | borrado lógico |
+
+### ✅ `usuarios` (con cambios)
+| Columna | Tipo | Regla |
+|---|---|---|
+| nombre | varchar(100) | |
+| email | varchar(150) | único |
+| password_hash | text | |
+| es_super_admin | boolean | 🆕 dueños: acceso total a todos los locales; se salta los permisos |
+| activo | boolean | |
+| ~~rol~~ | | ❌ **se elimina**: ahora el rol depende del local (ver `usuario_locales`) |
+
+### ✅ `refresh_tokens`
+usuario_id FK→usuarios (Cascade), token_hash varchar(64) único, expira_en, revocado_en NULL.
+🆕 `local_id` FK→locales NULL: el local elegido en esa sesión.
+
+### 🆕 `roles`
+nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean (los roles base no se pueden borrar).
+
+### 🆕 `permisos` (catálogo fijo, sembrado desde el código)
+codigo varchar(60) único · modulo varchar(40) · descripcion varchar(200).
+
+Catálogo inicial: `locales.gestionar`, `usuarios.gestionar`, `roles.gestionar`,
+`carta.gestionar` (crear productos, elegir en qué sedes se muestran y a qué precio), `carta.disponibilidad` (marcar "agotado hoy" en su local),
+`mesas.gestionar`, `pedidos.crear`, `pedidos.ver_todos`, `pedidos.cancelar`, `pedidos.aplicar_descuento`,
+`cocina.ver`, `cocina.actualizar`, `delivery.gestionar`, `caja.operar`, `caja.ver_cierres`, `pagos.registrar`, `cuentas.dividir`,
+`comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`.
+
+### 🆕 `rol_permisos`
+rol_id FK (Cascade) + permiso_id FK (Cascade). **PK compuesta** (rol_id, permiso_id).
+
+### 🆕 `usuario_locales`
+usuario_id FK (Cascade) · local_id FK (Restrict) · rol_id FK (Restrict) · activo boolean.
+**PK compuesta** (usuario_id, local_id): **un rol por local**; roles distintos en locales distintos.
+
+---
+
+## 2. La carta
+
+> **Quién y qué.** Que un producto *se muestre* en una sede es un **dato** (`producto_locales`).
+> Quién puede *cambiar* ese dato es un **permiso** (`carta.gestionar`, que en la práctica tendrán solo los dueños o un rol central).
+> El personal del local solo tiene `carta.disponibilidad`: puede marcar "agotado hoy", pero no puede cambiar precios ni sacar el producto de la carta.
+
+### ✅ `categorias`: global
+nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activa boolean.
+
+### 🆕 `productos`: global (el catálogo maestro)
+| Columna | Tipo | Regla |
+|---|---|---|
+| categoria_id | uuid FK→categorias | Restrict |
+| nombre | varchar(100) | único |
+| descripcion | varchar(500) NULL | |
+| precio_base | numeric(10,2) | > 0; precio sugerido al publicarlo en una sede |
+| requiere_cocina | boolean | `false` para lo que no se prepara (bebidas embotelladas) |
+| activo | boolean | borrado lógico (retirado de **todas** las sedes) |
+
+### 🆕 `producto_locales`: en qué sede se muestra cada producto y a qué precio
+| Columna | Tipo | Regla |
+|---|---|---|
+| producto_id | uuid FK→productos | Cascade |
+| local_id | uuid FK→locales | Cascade |
+| precio | numeric(10,2) | > 0; puede diferir entre sedes |
+| visible | boolean | si se muestra en la carta de esa sede (lo controlan los dueños) |
+| disponible | boolean | "agotado hoy" (lo controla el local) |
+
+**PK compuesta** (producto_id, local_id). Si no hay fila, el producto no existe en esa sede.
+
+---
+
+## 3. Salón, pedidos, cocina y delivery
+
+### 🆕 `mesas`
+local_id FK (Restrict) · numero int (**único por local**) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
+El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un pedido `Abierto` o `PorCobrar`.
+
+### 🆕 `pedidos`
+| Columna | Tipo | Regla |
+|---|---|---|
+| local_id | uuid FK→locales | Restrict |
+| numero | int identity | número legible ("Pedido #152") |
+| tipo | varchar(20) | `Salon` / `ParaLlevar` / `Delivery` |
+| mesa_id | uuid FK→mesas NULL | obligatorio si tipo = Salon (CHECK) |
+| mesero_id | uuid FK→usuarios | Restrict |
+| estado | varchar(20) | `Abierto → PorCobrar → Pagado` · `Cancelado` |
+| modo_division | varchar(20) | `Unica` / `PorItems` / `PartesIguales` / `Montos` (default `Unica`) |
+| descuento | numeric(10,2) | default 0; requiere el permiso `pedidos.aplicar_descuento` |
+| observaciones | varchar(300) NULL | |
+| cerrado_en | timestamptz NULL | |
+| motivo_cancelacion | varchar(200) NULL | obligatorio si está Cancelado (CHECK) |
+| cliente_id / promocion_id | uuid NULL | 🔮 fase 2 |
+
+El total no se guarda: `SUM(cantidad × precio_unitario) − descuento`.
+
+### 🆕 `pedido_detalles`: también es la cola de cocina
+| Columna | Tipo | Regla |
+|---|---|---|
+| pedido_id | uuid FK→pedidos | Cascade |
+| producto_id | uuid FK→productos | Restrict |
+| cantidad | int | > 0 |
+| precio_unitario | numeric(10,2) | ⭐ **snapshot** de `producto_locales.precio` al momento de pedir |
+| nota | varchar(200) NULL | "sin cebolla" |
+| estado_cocina | varchar(20) | `Pendiente → EnPreparacion → Listo → Entregado` · `Cancelado` |
+| listo_en | timestamptz NULL | |
+
+### 🆕 `entregas`: delivery, 1:1 con pedidos de tipo Delivery
+pedido_id FK **único** (Cascade) · direccion varchar(250) · referencia varchar(200) NULL · nombre_contacto varchar(100) ·
+telefono_contacto varchar(20) · proveedor varchar(50) ("InDrive") · costo_envio numeric(10,2) NULL ·
+estado (`Pendiente → EnCamino → Entregado` · `Fallido`) · despachado_en / entregado_en NULL.
+
+---
+
+## 4. Caja, cuenta dividida y comprobantes
+
+### Cómo se divide una cuenta
+
+**Todo pedido tiene al menos una cuenta.** "Pagar todo junto" es simplemente una sola cuenta. Así no hay dos caminos en el código.
+
+```
+Pedido #152 · total S/ 150 · modo PorItems
+ ├─ Cuenta 1 "Ana"     S/ 50 ── pago Yape S/ 50      ── Boleta B001-124 (DNI)
+ ├─ Cuenta 2 "Luis"    S/ 40 ── pago Efectivo S/ 40  ── Nota de venta NV01-88
+ └─ Cuenta 3 "Empresa" S/ 60 ── pago Tarjeta S/ 30   ── Factura F001-12 (RUC)
+                              └ pago Yape S/ 30
+```
+
+Modos: `Unica` (una cuenta por el total), `PorItems` (cada quien paga sus platos; se puede repartir una cantidad,
+p. ej. 1 de 3 cervezas a cada uno), `PartesIguales` (total ÷ n) y `Montos` (montos libres que sumen el total).
+Solo se divide un pedido `PorCobrar` (ya no se agregan platos) y solo se puede re-dividir si todavía no hay pagos.
+
+### 🆕 `cuentas`
+| Columna | Tipo | Regla |
+|---|---|---|
+| pedido_id | uuid FK→pedidos | Cascade |
+| numero | smallint | único por pedido (1, 2, 3…) |
+| etiqueta | varchar(50) NULL | "Ana", "Empresa" |
+| monto | numeric(10,2) | ⭐ snapshot al dividir; la suma de las cuentas = total del pedido |
+| estado | varchar(20) | `Pendiente` / `Pagada` |
+
+### 🆕 `cuenta_items`: solo en el modo PorItems
+cuenta_id FK (Cascade) · pedido_detalle_id FK (Restrict) · cantidad int > 0.
+**PK compuesta** (cuenta_id, pedido_detalle_id). Regla: lo repartido de cada detalle no supera su cantidad.
+
+### 🆕 `turnos_caja`
+local_id FK · cajero_id FK (**un solo turno abierto por cajero**: índice único parcial `WHERE cerrado_en IS NULL`) ·
+monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferencia NULL (⭐ snapshot al cerrar) · observaciones NULL.
+
+### 🆕 `pagos`
+| Columna | Tipo | Regla |
+|---|---|---|
+| cuenta_id | uuid FK→cuentas | Restrict (una cuenta puede pagarse con varios métodos) |
+| turno_caja_id | uuid FK→turnos_caja | Restrict |
+| metodo | varchar(20) | `Efectivo` / `Tarjeta` / `Yape` / `Plin` / `Transferencia` |
+| monto | numeric(10,2) | > 0 |
+| referencia | varchar(100) NULL | número de operación |
+
+### 🆕 `series_comprobante`
+local_id FK · tipo (`NotaVenta`/`Boleta`/`Factura`) · serie varchar(4) **única** (`NV01`, `B001`, `F001`) ·
+ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNING`).
+
+### 🆕 `comprobantes`: documento inmutable, uno o más por **cuenta**
+| Columna | Tipo | Regla |
+|---|---|---|
+| local_id | uuid FK→locales | |
+| cuenta_id | uuid FK→cuentas | Restrict |
+| tipo | varchar(20) | `NotaVenta` (interna, no va a SUNAT) / `Boleta` / `Factura` |
+| serie + correlativo | varchar(4) + int | **únicos juntos** |
+| cliente_tipo_doc | varchar(10) | `NINGUNO` / `DNI` / `RUC` / `CE` |
+| cliente_num_doc | varchar(15) NULL | RUC obligatorio en una Factura (CHECK) |
+| cliente_nombre | varchar(200) NULL | autocompletado desde `documentos_consultados` |
+| cliente_direccion | varchar(250) NULL | |
+| op_gravada / igv / total | numeric(10,2) | ⭐ snapshot (los precios de carta incluyen IGV) |
+| estado | varchar(20) | `Emitido` / `Anulado` |
+| motivo_anulacion | varchar(200) NULL | |
+| estado_sunat | varchar(20) NULL | `Pendiente` / `Aceptado` / `Rechazado` (NULL en una NotaVenta) |
+| entorno_sunat | varchar(10) NULL | `Beta` / `Produccion`: con qué entorno se emitió |
+| enlace_pdf / hash | varchar NULL | los devuelve el proveedor |
+
+Regla: **solo una boleta o factura vigente por cuenta** (índice único parcial en `cuenta_id WHERE tipo IN ('Boleta','Factura') AND estado = 'Emitido'`).
+Las notas de venta pueden repetirse (reimpresión).
+
+### 🆕 `comprobante_detalles`
+comprobante_id FK (Cascade) · descripcion varchar(200) · cantidad int · precio_unitario · total. Es una **copia**: no cambia aunque cambie la carta.
+En los modos `PartesIguales` y `Montos` lleva una sola línea: "Por consumo".
+
+---
+
+## 5. Servicios externos (SUNAT y consulta de documentos)
+
+Ambos se integran **detrás de una interfaz** en Application, con la implementación en Infrastructure (igual que `ITokenService`):
+
+```
+Application                            Infrastructure
+IFacturacionElectronica  ◀───────────  ProveedorOseFacturacion (HTTP, entorno Beta o Producción según configuración)
+                         ◀───────────  FacturacionFalsa        (desarrollo y tests: no sale a internet)
+IConsultaDocumentos      ◀───────────  ApiConsultaDocumentos   (HTTP a un proveedor que consulta RENIEC y SUNAT)
+```
+
+### 🆕 `comprobante_envios`: bitácora de cada intento de envío a SUNAT
+comprobante_id FK (Cascade) · intento smallint · entorno (`Beta`/`Produccion`) · codigo_respuesta varchar(10) NULL ·
+mensaje varchar(500) NULL · solicitud jsonb · respuesta jsonb · enviado_en.
+Sirve para depurar rechazos y reintentar sin perder la historia.
+
+### 🆕 `documentos_consultados`: caché de consultas DNI/RUC
+| Columna | Tipo | Regla |
+|---|---|---|
+| tipo_doc | varchar(10) | `DNI` / `RUC` |
+| numero | varchar(15) | **único junto** con tipo_doc |
+| nombre | varchar(200) | nombre completo (DNI) o razón social (RUC) |
+| direccion | varchar(250) NULL | domicilio fiscal (RUC) |
+| estado / condicion | varchar(20) NULL | RUC: `ACTIVO` / `HABIDO` (una factura a un RUC no habido es un problema) |
+| consultado_en | timestamptz | se vuelve a consultar si tiene más de N días (RUC) |
+
+Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda **solo** lo necesario para emitir comprobantes (Ley 29733 de protección de datos personales).
+
+---
+
+## 6. 🔮 Fase 2: clientes, promociones y reservas
+
+- `clientes`: tipo (`Cliente`/`Colaborador`), tipo_doc, num_doc (único si no es NULL), nombres, telefono, email, fecha_nacimiento NULL, acepta_promociones, usuario_id FK NULL.
+- `promociones`: nombre, descripcion, tipo_descuento (`Porcentaje`/`MontoFijo`), valor, vigente_desde/hasta, dirigida_a (`Todos`/`Clientes`/`Colaboradores`), activa. Más `promocion_locales`.
+- `reservas`: local_id, cliente_id, mesa_id NULL, fecha_hora, personas, estado (`Pendiente`/`Confirmada`/`Atendida`/`Cancelada`/`NoAsistio`), nota.
+
+Solo agregan tablas nuevas y columnas NULL (`pedidos.cliente_id`, `pedidos.promocion_id`, `comprobantes.cliente_id`). Se pueden incorporar después sin romper nada.
+
+---
+
+## Orden de construcción propuesto
+
+1. **Locales + roles + permisos** (refactor de la autenticación; filtro global por local).
+2. Carta: productos + producto_locales.
+3. Mesas.
+4. Pedidos + detalles + cocina + entregas.
+5. Turnos de caja + cuentas (división) + pagos.
+6. Comprobantes: nota de venta → boleta/factura con `FacturacionFalsa` → proveedor real en **Beta**.
+7. Consulta DNI/RUC + caché.
+8. 🔮 Fase 2: clientes → promociones → reservas.
+
+## Decisiones pendientes (fuera del código)
+
+- Elegir el proveedor OSE/PSE para SUNAT y el proveedor de consulta DNI/RUC (ambos requieren registro y token).
+- Para producción: RUC habilitado como emisor electrónico y series registradas por local.

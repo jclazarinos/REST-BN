@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RestSistem.Api/RestSistem.Api.csproj" />
+    <Project Path="src/RestSistem.Application/RestSistem.Application.csproj" />
+    <Project Path="src/RestSistem.Domain/RestSistem.Domain.csproj" />
+    <Project Path="src/RestSistem.Infrastructure/RestSistem.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RestSistem.IntegrationTests/RestSistem.IntegrationTests.csproj" />
+    <Project Path="tests/RestSistem.UnitTests/RestSistem.UnitTests.csproj" />
+  </Folder>
+</Solution>

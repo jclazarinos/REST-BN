@@ -1,0 +1,26 @@
+using Microsoft.EntityFrameworkCore;
+
+using RestSistem.Domain.Entities;
+
+namespace RestSistem.Application.Common.Interfaces;
+
+/// <summary>
+/// Acceso a datos para los servicios. Lo implementa AppDbContext (Infrastructure).
+/// Al crear una entidad nueva: agregar su DbSet aquí Y en AppDbContext.
+/// </summary>
+public interface IAppDbContext
+{
+    // Acceso
+    DbSet<Local> Locales { get; }
+    DbSet<Usuario> Usuarios { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<Rol> Roles { get; }
+    DbSet<Permiso> Permisos { get; }
+    DbSet<RolPermiso> RolPermisos { get; }
+    DbSet<UsuarioLocal> UsuarioLocales { get; }
+
+    // Carta
+    DbSet<Categoria> Categorias { get; }
+
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

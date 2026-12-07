@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esquema de base de datos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE technical and exact: an engineer's reference, nothing decorative
+   IDEA a precision instrument: the schema is the scale, the selected table is the reading
+   PICTURE the full relationship map across the screen; foreign keys as arrows, the selection lit in orange
+   COLOUR aluminium #e9eaec, black ink, orange #ff4f00 pointer; night #141517
+   TYPE Geist 700 for titles, Geist 400/500 for text   LAYOUT title + controls, map, then the reading (columns and relations) */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#ecedef);--mute:light-dark(#5d6168,#9a9ea6);--card:light-dark(#ffffff,#1d1f23);--line:light-dark(#c9cbcf,#2f3238);--acc:#ff4f00;--accs:light-dark(#fff1ea,#3a1d10)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-weight:700;font-size:clamp(30px,3.6vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:22px;margin:0;font-weight:700;letter-spacing:-.01em}
+.sub{margin:8px 0 0;color:var(--mute);max-width:70ch}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+.ctl input[type=search]{flex:1 1 260px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px;font:inherit;font-size:16px;color:inherit}
+.chip{height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;font-size:15px;font-weight:500;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--mute)}
+.chip[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+label.tg{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;font-size:15px;cursor:pointer}
+label.tg input{width:20px;height:20px;accent-color:var(--acc)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#hits{margin:10px 0 0;font-size:15px;color:var(--mute);min-height:24px}
+#hits button{border:0;background:none;color:var(--ink);font:inherit;font-weight:500;text-decoration:underline;cursor:pointer;padding:2px 4px}
+figure{margin:16px 0 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+.scroll{overflow-x:auto}
+#map{display:block;width:100%;min-width:940px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);padding:8px 6px 2px}
+.nd{cursor:pointer}
+.nd rect{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+.nd.f2 rect{stroke-dasharray:4 3}
+.nd text{font-size:12.5px;fill:currentColor;font-weight:500}
+.nd:hover rect{stroke:var(--mute)}
+.nd.sel rect{stroke:var(--acc);stroke-width:2.4;fill:var(--accs)}
+.nd.rel rect{stroke:var(--acc)}
+.nd.hit rect{stroke:var(--acc);stroke-width:2}
+.e{fill:none;stroke:currentColor;stroke-width:1.1;opacity:.32}
+.dim .e{opacity:.08}.dim .e.on{opacity:1;stroke:var(--acc);stroke-width:2}
+.dim .nd:not(.sel):not(.rel):not(.hit){opacity:.35}
+.mh{font-size:12px;font-weight:700;fill:var(--mute);letter-spacing:.02em}
+.el{font-size:11px;fill:var(--acc);font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.det{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px;font-size:14px;color:var(--mute)}
+.st{font-size:13px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--ink)}
+.st.new{background:var(--acc);border-color:var(--acc);color:#fff}
+.note{margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--acc);background:var(--accs);border-radius:0 8px 8px 0;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{font-weight:500;white-space:nowrap}
+td.t{color:var(--mute);white-space:nowrap;font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);margin:0 4px 2px 0;white-space:nowrap}
+.tag.pk{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tag.fk{border-color:var(--acc);color:var(--acc)}
+.tag.sn{background:var(--accs)}
+.inh td{color:var(--mute);font-size:14px}
+.rl{list-style:none;margin:8px 0 16px;padding:0;display:grid;gap:6px}
+.rl li{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-size:15px}
+.rl button{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--ink);text-decoration:underline;text-decoration-color:var(--acc);cursor:pointer;min-height:24px}
+.rl .od{font-size:13px;color:var(--mute)}
+h3{font-size:15px;margin:0;font-weight:700}
+.empty{color:var(--mute);font-size:15px;margin:8px 0 16px}
+@media(max-width:860px){.det{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <h1>Esquema de base de datos · RestSistem</h1>
+  <p class="sub" id="sum">PostgreSQL 17 · propuesta v3 del 6 de diciembre de 2026.</p>
+  <div class="ctl">
+    <input type="search" id="q" placeholder="Busca una tabla o columna, p. ej. local_id" aria-label="Buscar tabla o columna">
+    <span id="mods"></span>
+    <label class="tg"><input type="checkbox" id="f2" checked> Mostrar fase 2</label>
+  </div>
+  <p id="hits" aria-live="polite"></p>
+  <figure>
+    <div class="scroll"><svg id="map" role="img" aria-label="Mapa de tablas por módulo; cada flecha es una clave foránea hacia la tabla referenciada"></svg></div>
+    <figcaption>Cada flecha es una clave foránea y apunta a la tabla referenciada. Pulsa una tabla para ver sus columnas; en naranja aparecen sus relaciones y qué pasa al borrar. Borde punteado = fase 2.</figcaption>
+  </figure>
+  <section class="det" aria-live="polite">
+    <div class="box" id="cols"></div>
+    <div class="box" id="rels"></div>
+  </section>
+</header>
+<script>
+{
+const MODS=[{id:"A",n:"Acceso"},{id:"C",n:"Carta"},{id:"S",n:"Salón y pedidos"},{id:"K",n:"Caja y comprobantes"},{id:"X",n:"Servicios externos"},{id:"F",n:"Fase 2"}];
+const ST={old:"Ya existe",chg:"Existe, con cambios",new:"Nueva · fase 1",f2:"Fase 2"};
+// columna: [nombre, tipo, regla, etiquetas (pk u n s), fk "tabla|al borrar"]
+const T=[
+{id:"locales",m:"A",s:"new",n:"Cada sede del restaurante. Enciende o apaga funcionalidades por local.",c:[["nombre","varchar(100)","","u"],["direccion","varchar(250)","Dirección del establecimiento en los comprobantes",""],["telefono","varchar(20)","","n"],["codigo_sunat","varchar(4)","Código de anexo ante SUNAT","n"],["delivery_habilitado","boolean","Funcionalidad por local",""],["reservas_habilitadas","boolean","Funcionalidad por local (fase 2)",""],["activo","boolean","Borrado lógico",""]]},
+{id:"usuarios",m:"A",s:"chg",n:"Se elimina la columna rol: ahora el rol depende del local (usuario_locales).",c:[["nombre","varchar(100)","",""],["email","varchar(150)","Se usa para iniciar sesión","u"],["password_hash","text","PBKDF2 (Identity)",""],["es_super_admin","boolean","Nueva: dueños, acceso total a todos los locales",""],["activo","boolean","",""]]},
+{id:"refresh_tokens",m:"A",s:"chg",n:"Solo se guarda el hash SHA-256. Nuevo: recuerda el local elegido en la sesión.",c:[["usuario_id","uuid","","","usuarios|Cascade"],["local_id","uuid","Nuevo: local de la sesión","n","locales|Set null"],["token_hash","varchar(64)","","u"],["expira_en","timestamptz","",""],["revocado_en","timestamptz","","n"]]},
+{id:"roles",m:"A",s:"new",n:"El uniforme: son datos editables por los dueños.",c:[["nombre","varchar(50)","Mesero, Cajero, Administrador de local…","u"],["descripcion","varchar(200)","","n"],["es_sistema","boolean","Los roles base no se borran",""]]},
+{id:"permisos",m:"A",s:"new",n:"Las llaves: un catálogo fijo sembrado desde el código, porque cada permiso corresponde a una comprobación real.",c:[["codigo","varchar(60)","p. ej. pedidos.cancelar","u"],["modulo","varchar(40)","Agrupa en la pantalla de administración",""],["descripcion","varchar(200)","",""]]},
+{id:"rol_permisos",m:"A",s:"new",n:"Qué llaves lleva cada uniforme. PK compuesta, sin id propio.",c:[["rol_id","uuid","","pk","roles|Cascade"],["permiso_id","uuid","","pk","permisos|Cascade"]]},
+{id:"usuario_locales",m:"A",s:"new",n:"Un rol por local: Ana puede ser cajera en Miraflores y mesera en Surco.",c:[["usuario_id","uuid","","pk","usuarios|Cascade"],["local_id","uuid","","pk","locales|Restrict"],["rol_id","uuid","","","roles|Restrict"],["activo","boolean","",""]]},
+{id:"categorias",m:"C",s:"old",n:"Global: la misma carta para todas las sedes.",c:[["nombre","varchar(80)","","u"],["descripcion","varchar(300)","","n"],["orden","int","Posición en la carta",""],["activa","boolean","",""]]},
+{id:"productos",m:"C",s:"new",n:"El catálogo maestro, global. Qué se vende en cada sede se decide en producto_locales.",c:[["categoria_id","uuid","","","categorias|Restrict"],["nombre","varchar(100)","","u"],["descripcion","varchar(500)","","n"],["precio_base","numeric(10,2)","> 0; sugerido al publicar en una sede",""],["requiere_cocina","boolean","false: no pasa por cocina (bebidas)",""],["activo","boolean","Retirado de todas las sedes",""]]},
+{id:"producto_locales",m:"C",s:"new",n:"La vitrina de cada sede: visibilidad y precio los deciden los dueños (permiso carta.gestionar); 'agotado hoy' lo decide el local.",c:[["producto_id","uuid","","pk","productos|Cascade"],["local_id","uuid","","pk","locales|Cascade"],["precio","numeric(10,2)","> 0; puede variar por sede",""],["visible","boolean","Se muestra en esa sede",""],["disponible","boolean","Agotado hoy",""]]},
+{id:"mesas",m:"S",s:"new",n:"El estado libre/ocupada no se guarda: se calcula con los pedidos abiertos.",c:[["local_id","uuid","","","locales|Restrict"],["numero","int","Único por local","u"],["capacidad","int","> 0",""],["zona","varchar(50)","Salón, Terraza…","n"],["activa","boolean","",""]]},
+{id:"pedidos",m:"S",s:"new",n:"El total no se guarda: suma de los detalles menos el descuento.",c:[["local_id","uuid","","","locales|Restrict"],["numero","int identity","Pedido #152",""],["tipo","varchar(20)","Salon · ParaLlevar · Delivery",""],["mesa_id","uuid","Obligatorio si tipo = Salon","n","mesas|Restrict"],["mesero_id","uuid","","","usuarios|Restrict"],["estado","varchar(20)","Abierto → PorCobrar → Pagado · Cancelado",""],["modo_division","varchar(20)","Unica · PorItems · PartesIguales · Montos",""],["descuento","numeric(10,2)","Permiso pedidos.aplicar_descuento",""],["observaciones","varchar(300)","","n"],["cerrado_en","timestamptz","","n"],["motivo_cancelacion","varchar(200)","Obligatorio si está Cancelado","n"],["cliente_id","uuid","Fase 2","n","clientes|Set null"],["promocion_id","uuid","Fase 2","n","promociones|Restrict"]]},
+{id:"pedido_detalles",m:"S",s:"new",n:"Cada línea del pedido. También es la cola de cocina: no existe una tabla de comandas aparte.",c:[["pedido_id","uuid","","","pedidos|Cascade"],["producto_id","uuid","","","productos|Restrict"],["cantidad","int","> 0",""],["precio_unitario","numeric(10,2)","Copia del precio de la sede al pedir","s"],["nota","varchar(200)","sin cebolla","n"],["estado_cocina","varchar(20)","Pendiente → EnPreparacion → Listo → Entregado",""],["listo_en","timestamptz","","n"]]},
+{id:"entregas",m:"S",s:"new",n:"Datos del delivery en una tabla 1:1, para no llenar pedidos de columnas vacías.",c:[["pedido_id","uuid","Única (1:1)","u","pedidos|Cascade"],["direccion","varchar(250)","",""],["referencia","varchar(200)","","n"],["nombre_contacto","varchar(100)","",""],["telefono_contacto","varchar(20)","",""],["proveedor","varchar(50)","InDrive (texto libre)",""],["costo_envio","numeric(10,2)","","n"],["estado","varchar(20)","Pendiente → EnCamino → Entregado · Fallido",""],["despachado_en","timestamptz","","n"],["entregado_en","timestamptz","","n"]]},
+{id:"turnos_caja",m:"K",s:"new",n:"Un solo turno abierto por cajero (índice único parcial). El cierre es una foto histórica.",c:[["local_id","uuid","","","locales|Restrict"],["cajero_id","uuid","","","usuarios|Restrict"],["monto_inicial","numeric(10,2)","",""],["cerrado_en","timestamptz","Vacío = turno abierto","n"],["monto_esperado","numeric(10,2)","Calculado al cerrar","n s"],["monto_declarado","numeric(10,2)","Lo que contó el cajero","n s"],["diferencia","numeric(10,2)","Sobrante o faltante","n s"],["observaciones","varchar(300)","","n"]]},
+{id:"cuentas",m:"K",s:"new",n:"Todo pedido tiene al menos una cuenta: pagar todo junto es simplemente una sola cuenta.",c:[["pedido_id","uuid","","","pedidos|Cascade"],["numero","smallint","Único por pedido",""],["etiqueta","varchar(50)","Ana, Empresa…","n"],["monto","numeric(10,2)","Fijado al dividir; la suma = total","s"],["estado","varchar(20)","Pendiente · Pagada",""]]},
+{id:"cuenta_items",m:"K",s:"new",n:"Solo en el modo PorItems. Permite repartir cantidades: 1 de 3 cervezas a cada uno.",c:[["cuenta_id","uuid","","pk","cuentas|Cascade"],["pedido_detalle_id","uuid","","pk","pedido_detalles|Restrict"],["cantidad","int","No supera la cantidad del detalle",""]]},
+{id:"pagos",m:"K",s:"new",n:"Una cuenta puede pagarse con varios métodos.",c:[["cuenta_id","uuid","","","cuentas|Restrict"],["turno_caja_id","uuid","","","turnos_caja|Restrict"],["metodo","varchar(20)","Efectivo · Tarjeta · Yape · Plin · Transferencia",""],["monto","numeric(10,2)","> 0",""],["referencia","varchar(100)","Número de operación","n"]]},
+{id:"series_comprobante",m:"K",s:"new",n:"Numeración por local. El correlativo se incrementa con UPDATE … RETURNING: nunca hay números repetidos.",c:[["local_id","uuid","","","locales|Restrict"],["tipo","varchar(20)","NotaVenta · Boleta · Factura",""],["serie","varchar(4)","NV01, B001, F001","u"],["ultimo_correlativo","int","",""]]},
+{id:"comprobantes",m:"K",s:"new",n:"Documento inmutable. Una sola boleta o factura vigente por cuenta (índice único parcial).",c:[["local_id","uuid","","","locales|Restrict"],["cuenta_id","uuid","","","cuentas|Restrict"],["tipo","varchar(20)","NotaVenta (interna) · Boleta · Factura",""],["serie","varchar(4)","Única junto con el correlativo",""],["correlativo","int","",""],["cliente_tipo_doc","varchar(10)","NINGUNO · DNI · RUC · CE",""],["cliente_num_doc","varchar(15)","RUC obligatorio en una Factura","n s"],["cliente_nombre","varchar(200)","Autocompletado por la consulta","n s"],["cliente_direccion","varchar(250)","","n s"],["op_gravada","numeric(10,2)","","s"],["igv","numeric(10,2)","18 %","s"],["total","numeric(10,2)","","s"],["estado","varchar(20)","Emitido · Anulado",""],["motivo_anulacion","varchar(200)","","n"],["estado_sunat","varchar(20)","Pendiente · Aceptado · Rechazado","n"],["entorno_sunat","varchar(10)","Beta · Produccion","n"],["enlace_pdf","varchar","Lo devuelve el proveedor","n"],["hash","varchar","","n"],["cliente_id","uuid","Fase 2","n","clientes|Set null"]]},
+{id:"comprobante_detalles",m:"K",s:"new",n:"Copia de las líneas: no cambia aunque cambie la carta. En partes iguales o montos: una línea 'Por consumo'.",c:[["comprobante_id","uuid","","","comprobantes|Cascade"],["descripcion","varchar(200)","","s"],["cantidad","int","","s"],["precio_unitario","numeric(10,2)","","s"],["total","numeric(10,2)","","s"]]},
+{id:"comprobante_envios",m:"X",s:"new",n:"Bitácora de cada intento de envío a SUNAT, para depurar rechazos y reintentar.",c:[["comprobante_id","uuid","","","comprobantes|Cascade"],["intento","smallint","",""],["entorno","varchar(10)","Beta · Produccion",""],["codigo_respuesta","varchar(10)","","n"],["mensaje","varchar(500)","","n"],["solicitud","jsonb","",""],["respuesta","jsonb","",""],["enviado_en","timestamptz","",""]]},
+{id:"documentos_consultados",m:"X",s:"new",n:"Caché de las consultas de DNI (RENIEC) y RUC (SUNAT) hechas a través de un proveedor. Guarda solo lo necesario (Ley 29733).",c:[["tipo_doc","varchar(10)","DNI · RUC",""],["numero","varchar(15)","Único junto con tipo_doc","u"],["nombre","varchar(200)","Nombre o razón social",""],["direccion","varchar(250)","Domicilio fiscal (RUC)","n"],["estado","varchar(20)","RUC: ACTIVO","n"],["condicion","varchar(20)","RUC: HABIDO","n"],["consultado_en","timestamptz","Se refresca si es antiguo",""]]},
+{id:"clientes",m:"F",s:"f2",n:"Directorio de clientes y colaboradores para promociones y reservas.",c:[["tipo","varchar(20)","Cliente · Colaborador",""],["tipo_doc","varchar(10)","","n"],["num_doc","varchar(15)","","n u"],["nombres","varchar(150)","",""],["telefono","varchar(20)","","n"],["email","varchar(150)","","n"],["fecha_nacimiento","date","Promociones de cumpleaños","n"],["acepta_promociones","boolean","",""],["usuario_id","uuid","Si el colaborador es parte del personal","n","usuarios|Set null"]]},
+{id:"promociones",m:"F",s:"f2",n:"Descuentos exclusivos por tipo de cliente y por local.",c:[["nombre","varchar(100)","",""],["descripcion","varchar(300)","","n"],["tipo_descuento","varchar(20)","Porcentaje · MontoFijo",""],["valor","numeric(10,2)","",""],["vigente_desde","timestamptz","",""],["vigente_hasta","timestamptz","",""],["dirigida_a","varchar(20)","Todos · Clientes · Colaboradores",""],["activa","boolean","",""]]},
+{id:"promocion_locales",m:"F",s:"f2",n:"En qué locales aplica cada promoción.",c:[["promocion_id","uuid","","pk","promociones|Cascade"],["local_id","uuid","","pk","locales|Cascade"]]},
+{id:"reservas",m:"F",s:"f2",n:"Solo en locales con reservas habilitadas. La mesa se asigna al llegar.",c:[["local_id","uuid","","","locales|Restrict"],["cliente_id","uuid","","","clientes|Restrict"],["mesa_id","uuid","","n","mesas|Set null"],["fecha_hora","timestamptz","",""],["personas","int","> 0",""],["estado","varchar(20)","Pendiente · Confirmada · Atendida · Cancelada · NoAsistio",""],["nota","varchar(200)","","n"]]}
+];
+const byId=Object.fromEntries(T.map(t=>[t.id,t]));
+const E=[];T.forEach(t=>t.c.forEach(c=>{if(c[4]){const [to,del]=c[4].split("|");E.push({from:t.id,to,col:c[0],del})}}));
+const hasPk=t=>t.c.some(c=>c[3].split(" ").includes("pk"));
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=s=>document.querySelector(s);
+const svg=$("#map");
+let sel="pedidos",q="",f2=true,mod="";
+const tabs=()=>T.filter(t=>f2||t.m!=="F");
+const n1=T.filter(t=>t.m!=="F").length,n2=T.length-n1;
+$("#sum").textContent=`${n1} tablas en ${MODS.length-1} módulos para la fase 1, más ${n2} en la fase 2 · PostgreSQL 17 · v3 aprobada el 6 de diciembre de 2026.`;
+const CW=196,NW=162,NH=30,GY=12,TOP=40,LX=10;
+function pos(){
+  const P={},mods=MODS.filter(m=>f2||m.id!=="F");let rows=0;
+  mods.forEach((m,i)=>{const ts=T.filter(t=>t.m===m.id);rows=Math.max(rows,ts.length);ts.forEach((t,j)=>P[t.id]={x:LX+i*CW,y:TOP+j*(NH+GY),col:i})});
+  return {P,mods,W:LX*2+mods.length*CW-(CW-NW),H:TOP+rows*(NH+GY)+6};
+}
+function edgePath(a,b){
+  const ay=a.y+NH/2,by=b.y+NH/2;
+  if(a.col===b.col){const x=a.x+NW,k=x+26+Math.abs(by-ay)*.08;return [`M${x} ${ay}C${k} ${ay},${k} ${by},${x+6} ${by}`,k,(ay+by)/2]}
+  const fwd=b.col>a.col,x1=fwd?a.x+NW:a.x,x2=fwd?b.x-6:b.x+NW+6,mx=(x1+x2)/2;
+  return [`M${x1} ${ay}C${mx} ${ay},${mx} ${by},${x2} ${by}`,mx,(ay+by)/2];
+}
+function hits(){
+  if(!q)return new Set();
+  return new Set(tabs().filter(t=>t.id.includes(q)||t.c.some(c=>c[0].includes(q))).map(t=>t.id));
+}
+function drawMap(){
+  const {P,mods,W,H}=pos(),hs=hits(),rel=new Set(),on=e=>e.from===sel||e.to===sel;
+  const vis=E.filter(e=>P[e.from]&&P[e.to]);
+  vis.forEach(e=>{if(on(e)){rel.add(e.from);rel.add(e.to)}});
+  const dim=!!(sel||hs.size||mod);
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  svg.classList.toggle("dim",dim);
+  let s=`<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker><marker id="ao" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#ff4f00"/></marker></defs>`;
+  s+=mods.map((m,i)=>`<text class="mh" x="${LX+i*CW}" y="${TOP-14}">${esc(m.n)}</text>`).join("");
+  const lab=[];
+  s+=vis.map(e=>{const [d,lx,ly]=edgePath(P[e.from],P[e.to]);if(on(e))lab.push(`<text class="el" x="${lx}" y="${ly-4}" text-anchor="middle">${esc(e.del)}</text>`);return `<path class="e${on(e)?" on":""}" d="${d}" marker-end="url(#${on(e)?"ao":"ar"})"/>`}).join("");
+  s+=tabs().map(t=>{const p=P[t.id],c=["nd"];if(t.s==="f2")c.push("f2");if(t.id===sel)c.push("sel");else if(rel.has(t.id))c.push("rel");if(hs.has(t.id)||(mod&&t.m===mod))c.push("hit");
+    const dot=t.s==="old"||t.s==="chg"?`<circle cx="${p.x+NW-12}" cy="${p.y+NH/2}" r="4" fill="currentColor"/>`:"";
+    return `<g class="${c.join(" ")}" data-t="${t.id}" tabindex="0" role="button" aria-label="Tabla ${t.id}"><rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" rx="7"/><text x="${p.x+10}" y="${p.y+19}">${esc(t.id)}</text>${dot}</g>`}).join("");
+  svg.innerHTML=s+lab.join("");
+}
+function drawDetail(){
+  const t=byId[sel];
+  if(!t||(!f2&&t.m==="F")){$("#cols").innerHTML=`<h2>Elige una tabla</h2><p class="empty">Pulsa cualquier tabla del mapa para ver sus columnas y relaciones.</p>`;$("#rels").innerHTML="";return}
+  const m=MODS.find(x=>x.id===t.m).n;
+  const tags=c=>{const f=c[3].split(" ").filter(Boolean),o=[];if(f.includes("pk"))o.push(`<span class="tag pk">PK</span>`);if(c[4])o.push(`<span class="tag fk">FK</span>`);if(f.includes("u"))o.push(`<span class="tag">ÚNICO</span>`);if(f.includes("n"))o.push(`<span class="tag">NULL</span>`);if(f.includes("s"))o.push(`<span class="tag sn">SNAPSHOT</span>`);return o.join("")};
+  const inh=hasPk(t)?`<tr class="inh"><td class="n">creado_en · actualizado_en</td><td class="t">timestamptz</td><td>Heredadas de Entidad; la clave primaria es compuesta (PK)</td><td></td></tr>`:`<tr class="inh"><td class="n">id</td><td class="t">uuid</td><td>Guid v7, heredado de Entidad</td><td><span class="tag pk">PK</span></td></tr><tr class="inh"><td class="n">creado_en · actualizado_en</td><td class="t">timestamptz</td><td>Auditoría automática</td><td></td></tr>`;
+  $("#cols").innerHTML=`<h2>${esc(t.id)}</h2><div class="meta"><span class="st${t.s==="new"?" new":""}">${esc(ST[t.s])}</span><span>${esc(m)} · ${t.c.length} columnas propias</span></div><p class="note">${esc(t.n)}</p>
+  <table class="stack"><thead><tr><th>Columna</th><th>Tipo</th><th>Regla</th><th>Marcas</th></tr></thead><tbody>${inh}${t.c.map(c=>`<tr><td class="n">${esc(c[0])}</td><td class="t">${esc(c[1])}</td><td>${esc(c[2]||(c[4]?"→ "+c[4].split("|")[0]:""))}</td><td>${tags(c)}</td></tr>`).join("")}</tbody></table>`;
+  const out=E.filter(e=>e.from===t.id),inc=E.filter(e=>e.to===t.id&&(f2||byId[e.from].m!=="F"));
+  const li=(e,other,txt)=>`<li><button data-go="${other}">${esc(other)}</button><span>${txt}</span><span class="od">al borrar: ${esc(e.del)}</span></li>`;
+  $("#rels").innerHTML=`<h3>Apunta a</h3>${out.length?`<ul class="rl">${out.map(e=>li(e,e.to,`por <b>${esc(e.col)}</b>`)).join("")}</ul>`:`<p class="empty">No tiene claves foráneas.</p>`}
+  <h3>La referencian</h3>${inc.length?`<ul class="rl">${inc.map(e=>li(e,e.from,`desde <b>${esc(e.col)}</b>`)).join("")}</ul>`:`<p class="empty">Ninguna tabla la referencia.</p>`}`;
+}
+function drawHits(){
+  const hs=[...hits()];
+  $("#hits").innerHTML=q?(hs.length?`${hs.length} ${hs.length===1?"tabla contiene":"tablas contienen"} “${esc(q)}”: `+hs.map(h=>`<button data-go="${h}">${esc(h)}</button>`).join(" "):`Ninguna tabla contiene “${esc(q)}”.`):"";
+}
+function drawMods(){
+  $("#mods").innerHTML=MODS.filter(m=>f2||m.id!=="F").map(m=>`<button class="chip" data-m="${m.id}" aria-pressed="${mod===m.id}">${esc(m.n)}</button>`).join(" ");
+}
+function all(){drawMods();drawMap();drawDetail();drawHits()}
+function pick(id){if(!byId[id])return;sel=id;drawMap();drawDetail();const g=svg.querySelector(`[data-t="${id}"]`);if(g&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#map"))g.focus()}
+svg.addEventListener("click",e=>{const g=e.target.closest("[data-t]");if(g)pick(g.dataset.t)});
+svg.addEventListener("keydown",e=>{const g=e.target.closest("[data-t]");if(g&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick(g.dataset.t)}});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b){pick(b.dataset.go);$("#map").scrollIntoView({block:"nearest",behavior:"smooth"})}});
+$("#mods").addEventListener("click",e=>{const b=e.target.closest("[data-m]");if(!b)return;mod=mod===b.dataset.m?"":b.dataset.m;if(mod){const f=T.find(t=>t.m===mod);if(f)sel=f.id}all()});
+$("#q").addEventListener("input",e=>{q=e.target.value.trim().toLowerCase();drawMap();drawHits()});
+$("#f2").addEventListener("change",e=>{f2=e.target.checked;if(!f2&&mod==="F")mod="";all()});
+all();
+}
+</script>
+</body>
+</html>
