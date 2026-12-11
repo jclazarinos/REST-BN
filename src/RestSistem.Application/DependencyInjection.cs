@@ -1,6 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+
 using RestSistem.Application.Auth;
 using RestSistem.Application.Categorias;
+using RestSistem.Application.Locales;
+using RestSistem.Application.Productos;
+using RestSistem.Application.Roles;
 using RestSistem.Application.Usuarios;
 
 namespace RestSistem.Application;
@@ -12,9 +16,15 @@ public static class DependencyInjection
     {
         services.AddSingleton(TimeProvider.System);
 
+        // Acceso
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUsuarioService, UsuarioService>();
+        services.AddScoped<ILocalService, LocalService>();
+        services.AddScoped<IRolService, RolService>();
+
+        // Carta
         services.AddScoped<ICategoriaService, CategoriaService>();
+        services.AddScoped<IProductoService, ProductoService>();
 
         return services;
     }

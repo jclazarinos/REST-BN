@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Infrastructure.Persistence;
 using RestSistem.Infrastructure.Seguridad;
@@ -40,7 +41,7 @@ public static class DependencyInjection
             .Configure<IOptions<JwtOptions>>((bearer, jwtOptions) =>
             {
                 var jwt = jwtOptions.Value;
-                bearer.MapInboundClaims = false; // conservar nombres cortos: sub, email, role
+                bearer.MapInboundClaims = false; // conservar nombres cortos: sub, email, local, perm
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -52,11 +53,11 @@ public static class DependencyInjection
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromSeconds(30),
                     NameClaimType = ClaimsApp.Nombre,
-                    RoleClaimType = ClaimsApp.Rol,
                 };
             });
 
-        services.AddAuthorization();
+        // Autorización por permisos (no por roles): ver Seguridad/Autorizacion.cs.
+        services.AddPoliticasDePermisos();
 
         // --- Salud ---
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("postgres");

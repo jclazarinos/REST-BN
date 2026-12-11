@@ -1,0 +1,72 @@
+using System.ComponentModel.DataAnnotations;
+
+using RestSistem.Application.Common.Models;
+using RestSistem.Application.Common.Validacion;
+using RestSistem.Domain.Entities;
+
+namespace RestSistem.Application.Productos;
+
+/// <summary>Fila del listado del catálogo maestro. Sedes = en cuántos locales está publicado.</summary>
+public sealed record ProductoDto(
+    Guid Id,
+    Guid CategoriaId,
+    string Categoria,
+    string Nombre,
+    string? Descripcion,
+    decimal PrecioBase,
+    bool RequiereCocina,
+    bool Activo,
+    int Sedes,
+    DateTime CreadoEn,
+    DateTime? ActualizadoEn);
+
+/// <summary>Oferta del producto en una sede (precio y visibilidad de ese local).</summary>
+public sealed record ProductoSedeDto(Guid LocalId, string Local, decimal Precio, bool Visible);
+
+/// <summary>Detalle: el producto con todas las sedes donde se ofrece.</summary>
+public sealed record ProductoDetalleDto(
+    Guid Id,
+    Guid CategoriaId,
+    string Categoria,
+    string Nombre,
+    string? Descripcion,
+    decimal PrecioBase,
+    bool RequiereCocina,
+    bool Activo,
+    IReadOnlyList<ProductoSedeDto> Sedes,
+    DateTime CreadoEn,
+    DateTime? ActualizadoEn);
+
+/// <summary>Sirve para crear y para actualizar (se editan todos los campos a la vez, como en locales).</summary>
+public sealed record GuardarProductoRequest
+{
+    [Required]
+    public required Guid? CategoriaId { get; init; }
+
+    [Required, StringLength(Producto.NombreMaxLength, MinimumLength = 2)]
+    public required string Nombre { get; init; }
+
+    [StringLength(Producto.DescripcionMaxLength)]
+    public string? Descripcion { get; init; }
+
+    /// <summary>Precio sugerido con IGV incluido. Lo toma una sede al publicarlo sin precio propio.</summary>
+    [Monto, MaximoDecimales(2)]
+    public decimal PrecioBase { get; init; }
+
+    /// <summary>false para lo que no se prepara (bebidas embotelladas).</summary>
+    public bool RequiereCocina { get; init; } = true;
+
+    /// <summary>false lo retira de todas las sedes (borrado lógico).</summary>
+    public bool Activo { get; init; } = true;
+}
+
+/// <summary>Filtros: ?buscar=lomo&amp;categoriaId=…&amp;soloActivos=true&amp;pagina=1&amp;tamano=20</summary>
+public sealed record ListarProductosQuery : PaginacionQuery
+{
+    [StringLength(Producto.NombreMaxLength)]
+    public string? Buscar { get; init; }
+
+    public Guid? CategoriaId { get; init; }
+
+    public bool? SoloActivos { get; init; }
+}

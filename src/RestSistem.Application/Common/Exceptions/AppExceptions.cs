@@ -17,5 +17,8 @@ public sealed class ConflictoException(string mensaje) : AppException(mensaje);
 /// <summary>401: credenciales o token inválidos.</summary>
 public sealed class NoAutorizadoException(string mensaje = "Credenciales inválidas.") : AppException(mensaje);
 
+/// <summary>403: sabemos quién eres, pero no tienes acceso a esto (p. ej. un local que no es tuyo).</summary>
+public sealed class AccesoDenegadoException(string mensaje) : AppException(mensaje);
+
 /// <summary>422: la petición es válida en forma pero viola una regla de negocio.</summary>
 public sealed class ReglaNegocioException(string mensaje) : AppException(mensaje);

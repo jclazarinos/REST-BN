@@ -16,6 +16,25 @@ Content-Type: application/json
   "password": "Admin123!"
 }
 
+### Login eligiendo local directamente (opcional: "localId" sale de "localesDisponibles")
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@restsistem.local",
+  "password": "Admin123!",
+  "localId": "pega-aqui-un-id-de-localesDisponibles"
+}
+
+### Cambiar de local (usa el refreshToken del login; devuelve tokens nuevos)
+POST {{host}}/api/auth/cambiar-local
+Content-Type: application/json
+
+{
+  "refreshToken": "pega-aqui-el-refreshToken",
+  "localId": "pega-aqui-un-id-de-localesDisponibles"
+}
+
 ### Usuario actual
 GET {{host}}/api/auth/me
 Authorization: Bearer {{token}}
@@ -35,14 +54,93 @@ Content-Type: application/json
   "orden": 3
 }
 
-### Crear mesero (Admin)
+### ===== Gestión (super admin o roles con el permiso correspondiente) =====
+
+### Locales (locales.gestionar)
+GET {{host}}/api/locales?soloActivos=true
+Authorization: Bearer {{token}}
+
+### Crear local
+POST {{host}}/api/locales
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Sede Miraflores",
+  "direccion": "Av. Larco 123, Miraflores",
+  "codigoSunat": "0002",
+  "deliveryHabilitado": true
+}
+
+### Catálogo de permisos (roles.gestionar)
+GET {{host}}/api/permisos
+Authorization: Bearer {{token}}
+
+### Roles con sus permisos
+GET {{host}}/api/roles
+Authorization: Bearer {{token}}
+
+### Crear rol personalizado
+POST {{host}}/api/roles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Jefe de turno",
+  "descripcion": "Mesero con permisos de cancelar y aplicar descuentos",
+  "permisos": ["pedidos.crear", "pedidos.ver_todos", "pedidos.cancelar", "pedidos.aplicar_descuento", "cuentas.dividir"]
+}
+
+### Crear usuario ya asignado a un local con un rol (usuarios.gestionar)
 POST {{host}}/api/usuarios
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "nombre": "Juan Pérez",
-  "email": "juan@restsistem.local",
-  "password": "Mesero123!",
-  "rol": "Mesero"
+  "nombre": "María López",
+  "email": "maria@restsistem.local",
+  "password": "Maria1234!",
+  "localId": "pega-aqui-id-del-local",
+  "rolId": "pega-aqui-id-del-rol"
+}
+
+### Asignar / cambiar el rol de un usuario en otro local
+PUT {{host}}/api/usuarios/pega-aqui-id-usuario/locales/pega-aqui-id-local
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "rolId": "pega-aqui-id-del-rol"
+}
+
+### ---------- Carta: productos (carta.gestionar) ----------
+
+### Catálogo maestro: filtros opcionales buscar, categoriaId, soloActivos
+GET {{host}}/api/productos?buscar=lomo&soloActivos=true&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Crear producto (precio con IGV incluido; aún no está en ninguna sede)
+POST {{host}}/api/productos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoriaId": "pega-aqui-id-de-la-categoria",
+  "nombre": "Lomo saltado",
+  "descripcion": "Con papas fritas y arroz",
+  "precioBase": 38.50,
+  "requiereCocina": true
+}
+
+### Editar o desactivar (activo = false lo retira de todas las sedes)
+PUT {{host}}/api/productos/pega-aqui-id-del-producto
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoriaId": "pega-aqui-id-de-la-categoria",
+  "nombre": "Lomo saltado",
+  "precioBase": 39.90,
+  "requiereCocina": true,
+  "activo": false
 }

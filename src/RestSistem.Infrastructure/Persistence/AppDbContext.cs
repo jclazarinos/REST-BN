@@ -20,6 +20,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
 
     // Carta
     public DbSet<Categoria> Categorias => Set<Categoria>();
+    public DbSet<Producto> Productos => Set<Producto>();
+    public DbSet<ProductoLocal> ProductoLocales => Set<ProductoLocal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

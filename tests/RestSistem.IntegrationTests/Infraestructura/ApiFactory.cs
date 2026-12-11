@@ -1,8 +1,16 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
 using RestSistem.Application.Auth;
+using RestSistem.Application.Common.Interfaces;
+using RestSistem.Domain.Entities;
+using RestSistem.Infrastructure.Persistence;
+
 using Testcontainers.PostgreSql;
 
 namespace RestSistem.IntegrationTests.Infraestructura;
@@ -36,20 +44,81 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await _db.DisposeAsync();
     }
 
-    /// <summary>HttpClient ya autenticado con las credenciales dadas.</summary>
-    public async Task<HttpClient> CrearClienteAutenticadoAsync(string email = AdminEmail, string password = AdminPassword)
+    /// <summary>Contraseña de todo el personal creado con <see cref="CrearPersonalAsync"/>.</summary>
+    public const string PasswordPersonal = "Personal123!";
+
+    /// <summary>HttpClient ya autenticado con las credenciales dadas (por defecto, el super admin).</summary>
+    public async Task<HttpClient> CrearClienteAutenticadoAsync(
+        string email = AdminEmail, string password = AdminPassword, Guid? localId = null)
     {
         var client = CreateClient();
-        var auth = await LoginAsync(client, email, password);
+        var auth = await LoginAsync(client, email, password, localId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
         return client;
     }
 
-    public static async Task<AuthResponse> LoginAsync(HttpClient client, string email, string password)
+    /// <summary>Cliente autenticado como personal con ese rol (nombre de rol base) en el local principal.</summary>
+    public async Task<HttpClient> CrearClientePersonalAsync(string rol) =>
+        await CrearClienteAutenticadoAsync(await CrearPersonalAsync(rol), PasswordPersonal);
+
+    public static async Task<AuthResponse> LoginAsync(HttpClient client, string email, string password, Guid? localId = null)
     {
-        var resp = await client.PostAsJsonAsync("/api/auth/login", new { email, password }, Json.Opciones);
+        var resp = await client.PostAsJsonAsync("/api/auth/login", new { email, password, localId }, Json.Opciones);
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<AuthResponse>(Json.Opciones))!;
+    }
+
+    // ---------- Datos de prueba directos en la BD ----------
+    // Mientras no existan los endpoints de gestión de locales y asignaciones (bloque 5),
+    // los tests crean el personal escribiendo directamente con el DbContext.
+
+    public async Task<T> ConDbAsync<T>(Func<AppDbContext, Task<T>> accion)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await accion(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    public Task<Guid> LocalPrincipalIdAsync() =>
+        ConDbAsync(db => db.Locales.Where(l => l.Nombre == "Local principal").Select(l => l.Id).SingleAsync());
+
+    public Task<Guid> CrearLocalAsync() => ConDbAsync(async db =>
+    {
+        var local = new Local { Nombre = Json.Unico("Local"), Direccion = "Av. Pruebas 123" };
+        db.Locales.Add(local);
+        await db.SaveChangesAsync();
+        return local.Id;
+    });
+
+    /// <summary>
+    /// Crea un usuario con el rol base indicado ("Mesero", "Cajero"…) en los locales dados
+    /// (por defecto, el local principal). Devuelve su email; la contraseña es <see cref="PasswordPersonal"/>.
+    /// </summary>
+    public async Task<string> CrearPersonalAsync(string rol, params Guid[] locales)
+    {
+        if (locales.Length == 0)
+        {
+            locales = [await LocalPrincipalIdAsync()];
+        }
+
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var rolId = await db.Roles.Where(r => r.Nombre == rol).Select(r => r.Id).SingleAsync();
+
+        var usuario = new Usuario
+        {
+            Nombre = rol,
+            Email = $"{rol.Replace(' ', '-').ToLowerInvariant()}-{Guid.NewGuid():N}@test.local",
+            PasswordHash = hasher.Hash(PasswordPersonal),
+        };
+        foreach (var localId in locales)
+        {
+            usuario.Locales.Add(new UsuarioLocal { LocalId = localId, RolId = rolId });
+        }
+
+        db.Usuarios.Add(usuario);
+        await db.SaveChangesAsync();
+        return usuario.Email;
     }
 }
 

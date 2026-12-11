@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using RestSistem.Api.Infraestructura;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Common.Models;
+using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Api.Controllers;
 
@@ -28,7 +28,7 @@ public sealed class CategoriasController(ICategoriaService categorias) : Control
         await categorias.ObtenerAsync(id, ct);
 
     [HttpPost]
-    [Authorize(Roles = Roles.Admin)]
+    [Authorize(Policy = Permisos.CartaGestionar)]
     [ProducesResponseType<CategoriaDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -39,7 +39,7 @@ public sealed class CategoriasController(ICategoriaService categorias) : Control
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = Roles.Admin)]
+    [Authorize(Policy = Permisos.CartaGestionar)]
     [ProducesResponseType<CategoriaDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -48,9 +48,10 @@ public sealed class CategoriasController(ICategoriaService categorias) : Control
         await categorias.ActualizarAsync(id, request, ct);
 
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = Roles.Admin)]
+    [Authorize(Policy = Permisos.CartaGestionar)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Eliminar(Guid id, CancellationToken ct)
     {
         await categorias.EliminarAsync(id, ct);

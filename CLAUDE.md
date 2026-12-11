@@ -44,7 +44,8 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 - **Consultas EF:** usa `AsNoTracking()` en lecturas, proyecta con `Select` a DTO, filtra y pagina en la BD (`PaginarAsync`) y no en memoria. Usa `Include` solo si hace falta. Pasa siempre el `CancellationToken`.
 - **BD:** nombres en snake_case (automático). Los enums se guardan como texto (`HasConversion<string>()`). Cada entidad nueva lleva su `IEntityTypeConfiguration` y su `DbSet` en `IAppDbContext` **y** en `AppDbContext`.
 - **Migraciones:** nunca editar ni borrar una migración ya aplicada o commiteada; para corregir, crea una nueva. Revisa siempre el archivo generado antes de aplicarlo.
-- **Seguridad:** `[Authorize]` por defecto en los controllers. Para escribir, usa `[Authorize(Roles = Roles.X)]` con las constantes de `Api/Infraestructura/Roles.cs`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
+- **Seguridad, por PERMISOS (nunca por roles):** `[Authorize]` por defecto en los controllers, y `[Authorize(Policy = Permisos.X)]` en cada acción que lo requiera, con las constantes de `Domain/Seguridad/Permisos.cs`. **Nunca** `[Authorize(Roles = …)]`: los roles son datos que los dueños editan. ¿Falta un permiso? Agrega la constante **y** su entrada en `Permisos.Catalogo` (un test lo exige); se siembra al arrancar. El JWT lleva `local` (local de la sesión), `perm` (permisos del rol en ese local) y `sa` (super admin, pasa todo). El local de la sesión se lee con `User.LocalId()`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
+- **Tests con personal:** `api.CrearClientePersonalAsync("Mesero")` da un cliente autenticado con ese rol base en el local principal; `CrearPersonalAsync(rol, locales…)` y `CrearLocalAsync()` sirven para escenarios con varios locales.
 - **Versiones NuGet** solo en `Directory.Packages.props` (línea 10.0.x; EF/ASP.NET 11 requieren net11.0). En los `.csproj` no se pone `Version`.
 - **Tests:** cada endpoint nuevo lleva tests de integración que cubran el camino feliz, 400, 401/403, 404 y 409 cuando apliquen. Usa `Json.Unico("prefijo")` para datos únicos, porque la BD se comparte entre tests.
 
@@ -58,6 +59,15 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 ## Modelo de datos
 
 El diseño de todas las tablas (actuales y futuras) está en [docs/modelo-datos.md](docs/modelo-datos.md). **Léelo antes de crear un módulo** y mantenlo actualizado si cambia una tabla.
+
+## Diseño: primero el Venn Board
+
+Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligatorio:
+
+1. **Diseñar** en el Venn Board (artefacto "Venn Board de módulos", tablero "RestSistem") los casos de uso, reglas, entidades y tablas. Espera el OK del usuario.
+2. **Crear las tareas** en el Kanban del mismo board: cada elemento a programar pasa a `Por hacer` (o `En curso` si se programa enseguida) con **subtareas verificables** (archivo, endpoint, test concreto). Sin tareas no se programa.
+3. **Programar** contra esas tareas, marcando las subtareas a medida que se cumplen.
+4. **Cerrar**: `Hecho` solo si cumple la "Definición de terminado" (con sus tests); si falta algo (p. ej. tests), `En revisión` con esa subtarea sin marcar. En el board, la descripción pasa a `✅ Implementado`.
 
 ## Dominio (roles)
 

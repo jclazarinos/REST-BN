@@ -36,13 +36,13 @@ Propón un diseño corto (tabla de campos + endpoints + roles) y espera el OK si
 - Regístralo en `Application/DependencyInjection.cs`.
 
 ## 4. Api
-- `Controllers/<Plural>Controller.cs`: ruta `api/<plural-kebab>`, `[Authorize]` a nivel de clase y `[Authorize(Roles = ...)]` en las escrituras. `ProducesResponseType` para cada código. POST devuelve `CreatedAtRoute` y DELETE devuelve `NoContent`. Sin lógica y sin try/catch.
+- `Controllers/<Plural>Controller.cs`: ruta `api/<plural-kebab>`, `[Authorize]` a nivel de clase y `[Authorize(Policy = Permisos.X)]` en cada acción protegida (nunca `Roles`). Si el permiso no existe, agrégalo a `Domain/Seguridad/Permisos.cs` (constante + `Catalogo`) y dile al usuario qué roles base deberían tenerlo. `ProducesResponseType` para cada código. POST devuelve `CreatedAtRoute` y DELETE devuelve `NoContent`. Sin lógica y sin try/catch.
 
 ## 5. Migración
 Usa la skill `/nueva-migracion Agregar<Plural>` (genera la migración y la revisa).
 
 ## 6. Tests (`tests/RestSistem.IntegrationTests/<Plural>Tests.cs`)
-Copia la estructura de `CategoriasTests`. Mínimo: crear (201), 400 por validación, 401 sin token, 403 con un rol no permitido, 404, 409 (si hay únicos), listar con filtro y paginación, y el flujo actualizar → eliminar. Agrega tests unitarios si hay reglas de dominio.
+Copia la estructura de `CategoriasTests`. Mínimo: crear (201), 400 por validación, 401 sin token, 403 con personal sin el permiso (`api.CrearClientePersonalAsync("Mesero")`), 404, 409 (si hay únicos), listar con filtro y paginación, y el flujo actualizar → eliminar. Agrega tests unitarios si hay reglas de dominio.
 
 ## 7. Verificar
 Ejecuta `/verificar`. Agrega las peticiones de ejemplo a `src/RestSistem.Api/RestSistem.Api.http`.

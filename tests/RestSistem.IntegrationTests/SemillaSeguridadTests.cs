@@ -27,14 +27,15 @@ public sealed class SemillaSeguridadTests(ApiFactory api)
     [Fact]
     public async Task Crea_los_cuatro_roles_base_con_permisos()
     {
+        // Solo los roles de sistema: la BD es compartida y otros tests (RolesTests, UsuariosTests) crean roles propios.
         var roles = await ConDbAsync(db => db.Roles
-            .Select(r => new { r.Nombre, r.EsSistema, Permisos = r.Permisos.Count })
+            .Where(r => r.EsSistema)
+            .Select(r => new { r.Nombre, Permisos = r.Permisos.Count })
             .ToListAsync());
 
         Assert.Equal(
             ["Administrador de local", "Cajero", "Cocinero", "Mesero"],
             roles.Select(r => r.Nombre).Order());
-        Assert.All(roles, r => Assert.True(r.EsSistema));
         Assert.All(roles, r => Assert.True(r.Permisos > 0));
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using RestSistem.Api.Infraestructura;
 using RestSistem.Application;
+using RestSistem.Application.Common.Interfaces;
 using RestSistem.Infrastructure;
 using RestSistem.Infrastructure.Persistence;
 
@@ -9,6 +10,10 @@ var builder = WebApplication.CreateBuilder(args);
 // ---------- Servicios ----------
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
+
+// Quién hace la petición, para las reglas de alcance de los servicios (lee el JWT).
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 
 builder.Services
     .AddControllers()

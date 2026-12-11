@@ -21,6 +21,8 @@ public interface IAppDbContext
 
     // Carta
     DbSet<Categoria> Categorias { get; }
+    DbSet<Producto> Productos { get; }
+    DbSet<ProductoLocal> ProductoLocales { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

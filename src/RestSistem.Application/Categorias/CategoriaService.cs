@@ -85,6 +85,15 @@ internal sealed class CategoriaService(IAppDbContext db) : ICategoriaService
         var categoria = await db.Categorias.FirstOrDefaultAsync(c => c.Id == id, ct)
             ?? throw new NoEncontradoException("Categoría", id);
 
+        // RN-57: la FK productos.categoria_id es Restrict. Sin esta verificación, PostgreSQL rechazaría
+        // el DELETE y el cliente recibiría un 500 en lugar de un mensaje útil.
+        var productos = await db.Productos.CountAsync(p => p.CategoriaId == id, ct);
+        if (productos > 0)
+        {
+            throw new ConflictoException(
+                $"La categoría '{categoria.Nombre}' tiene {productos} producto(s). Muévelos a otra categoría o desactívala.");
+        }
+
         db.Categorias.Remove(categoria);
         await db.SaveChangesAsync(ct);
     }

@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Domain.Entities;
-using RestSistem.Domain.Enums;
 
 namespace RestSistem.Infrastructure.Persistence;
 
@@ -57,7 +56,6 @@ public static class DbInicializador
             Nombre = "Administrador",
             Email = Usuario.NormalizarEmail(opciones.AdminEmail),
             PasswordHash = hasher.Hash(opciones.AdminPassword),
-            Rol = RolLegacy.Admin, // TEMPORAL: se elimina en el bloque 3
             EsSuperAdmin = true,   // los dueños no dependen de roles ni de locales
         });
         await db.SaveChangesAsync(ct);

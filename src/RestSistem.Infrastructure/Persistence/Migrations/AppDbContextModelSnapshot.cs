@@ -171,6 +171,102 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("permisos", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("CategoriaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("categoria_id");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<decimal>("PrecioBase")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("precio_base");
+
+                    b.Property<bool>("RequiereCocina")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requiere_cocina");
+
+                    b.HasKey("Id")
+                        .HasName("pk_productos");
+
+                    b.HasIndex("CategoriaId")
+                        .HasDatabaseName("ix_productos_categoria_id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ix_productos_nombre");
+
+                    b.ToTable("productos", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ProductoLocal", b =>
+                {
+                    b.Property<Guid>("ProductoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("producto_id");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateOnly?>("AgotadoEl")
+                        .HasColumnType("date")
+                        .HasColumnName("agotado_el");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<decimal>("Precio")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("precio");
+
+                    b.Property<bool>("Visible")
+                        .HasColumnType("boolean")
+                        .HasColumnName("visible");
+
+                    b.HasKey("ProductoId", "LocalId")
+                        .HasName("pk_producto_locales");
+
+                    b.HasIndex("LocalId")
+                        .HasDatabaseName("ix_producto_locales_local_id");
+
+                    b.ToTable("producto_locales", (string)null);
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -331,12 +427,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
-                    b.Property<string>("Rol")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("rol");
-
                     b.HasKey("Id")
                         .HasName("pk_usuarios");
 
@@ -383,6 +473,39 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_usuario_locales_rol_id");
 
                     b.ToTable("usuario_locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Categoria", "Categoria")
+                        .WithMany()
+                        .HasForeignKey("CategoriaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_productos_categorias_categoria_id");
+
+                    b.Navigation("Categoria");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ProductoLocal", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_producto_locales_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Producto", "Producto")
+                        .WithMany("Locales")
+                        .HasForeignKey("ProductoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_producto_locales_productos_producto_id");
+
+                    b.Navigation("Local");
+
+                    b.Navigation("Producto");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -454,6 +577,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Rol");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
+                {
+                    b.Navigation("Locales");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Rol", b =>

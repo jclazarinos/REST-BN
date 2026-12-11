@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3 aprobada** por el dueño del producto (2026-12-06). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -115,12 +115,13 @@ usuario_id FK (Cascade) · local_id FK (Restrict) · rol_id FK (Restrict) · act
 
 ### ✅ `categorias`: global
 nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activa boolean.
+🆕 v3.1: `DELETE` responde **409** si la categoría tiene productos (activos o no); hay que moverlos o desactivarla.
 
 ### 🆕 `productos`: global (el catálogo maestro)
 | Columna | Tipo | Regla |
 |---|---|---|
-| categoria_id | uuid FK→categorias | Restrict |
-| nombre | varchar(100) | único |
+| categoria_id | uuid FK→categorias | Restrict; la categoría debe estar activa (422) |
+| nombre | varchar(100) | único (sin distinguir mayúsculas) |
 | descripcion | varchar(500) NULL | |
 | precio_base | numeric(10,2) | > 0; precio sugerido al publicarlo en una sede |
 | requiere_cocina | boolean | `false` para lo que no se prepara (bebidas embotelladas) |
@@ -131,11 +132,14 @@ nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activ
 |---|---|---|
 | producto_id | uuid FK→productos | Cascade |
 | local_id | uuid FK→locales | Cascade |
-| precio | numeric(10,2) | > 0; puede diferir entre sedes |
+| precio | numeric(10,2) | > 0; puede diferir entre sedes; si no se indica al publicar, toma `precio_base` |
 | visible | boolean | si se muestra en la carta de esa sede (lo controlan los dueños) |
-| disponible | boolean | "agotado hoy" (lo controla el local) |
+| agotado_el | date NULL | 🆕 v3.1 (reemplaza a `disponible boolean`): "agotado hoy" si es igual a la fecha de hoy en America/Lima; al día siguiente vuelve solo, sin procesos programados (lo controla el local) |
 
 **PK compuesta** (producto_id, local_id). Si no hay fila, el producto no existe en esa sede.
+Índice en `local_id` (la carta se consulta por sede y la PK empieza por `producto_id`).
+Solo se publica un producto activo en un local activo (422). La carta de una sede muestra lo que cumple
+`visible ∧ productos.activo ∧ categorias.activa`, ordenado por `categorias.orden` y nombre.
 
 ---
 
