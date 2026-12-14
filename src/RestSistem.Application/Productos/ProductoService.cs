@@ -13,6 +13,8 @@ public interface IProductoService
     Task<ProductoDetalleDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<ProductoDetalleDto> CrearAsync(GuardarProductoRequest request, CancellationToken ct);
     Task<ProductoDetalleDto> ActualizarAsync(Guid id, GuardarProductoRequest request, CancellationToken ct);
+    Task<ProductoDetalleDto> PublicarAsync(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct);
+    Task RetirarAsync(Guid id, Guid localId, CancellationToken ct);
 }
 
 /// <summary>
@@ -76,6 +78,60 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         await AplicarAsync(producto, request, esNuevo: false, ct);
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(producto.Id, ct);
+    }
+
+    /// <summary>CU-12: crea o reemplaza la oferta del producto en una sede.</summary>
+    public async Task<ProductoDetalleDto> PublicarAsync(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct)
+    {
+        var producto = await db.Productos.AsNoTracking()
+            .Where(p => p.Id == id)
+            .Select(p => new { p.Nombre, p.PrecioBase, p.Activo })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Producto", id);
+        var local = await db.Locales.AsNoTracking()
+            .Where(l => l.Id == localId)
+            .Select(l => new { l.Nombre, l.Activo })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Local", localId);
+
+        // RN-60: no se ofrece algo retirado, ni en una sede cerrada.
+        if (!producto.Activo)
+        {
+            throw new ReglaNegocioException($"El producto '{producto.Nombre}' está inactivo: actívalo antes de publicarlo.");
+        }
+
+        if (!local.Activo)
+        {
+            throw new ReglaNegocioException($"El local '{local.Nombre}' está inactivo.");
+        }
+
+        // RN-59: sin precio propio, la sede toma el precio base. PUT reemplaza: vale igual al crear y al actualizar.
+        var precio = request.Precio ?? producto.PrecioBase;
+
+        var oferta = await db.ProductoLocales.FirstOrDefaultAsync(pl => pl.ProductoId == id && pl.LocalId == localId, ct);
+        if (oferta is null)
+        {
+            db.ProductoLocales.Add(new ProductoLocal { ProductoId = id, LocalId = localId, Precio = precio, Visible = request.Visible });
+        }
+        else
+        {
+            // AgotadoEl no se toca: "agotado hoy" es decisión del local (carta.disponibilidad), no de los dueños.
+            oferta.Precio = precio;
+            oferta.Visible = request.Visible;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(id, ct);
+    }
+
+    /// <summary>CU-12: el producto deja de existir en esa sede (RN-20). El catálogo maestro no cambia.</summary>
+    public async Task RetirarAsync(Guid id, Guid localId, CancellationToken ct)
+    {
+        var oferta = await db.ProductoLocales.FirstOrDefaultAsync(pl => pl.ProductoId == id && pl.LocalId == localId, ct)
+            ?? throw new NoEncontradoException("Producto en el local", localId);
+
+        db.ProductoLocales.Remove(oferta);
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task AplicarAsync(Producto producto, GuardarProductoRequest request, bool esNuevo, CancellationToken ct)

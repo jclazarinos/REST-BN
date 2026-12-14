@@ -144,3 +144,17 @@ Content-Type: application/json
   "requiereCocina": true,
   "activo": false
 }
+
+### Publicar en una sede (o reemplazar precio/visibilidad). Sin "precio", toma el precio base.
+PUT {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "precio": 42.00,
+  "visible": true
+}
+
+### Retirar el producto de esa sede (el catálogo maestro no cambia)
+DELETE {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
+Authorization: Bearer {{token}}

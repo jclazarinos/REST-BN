@@ -49,4 +49,23 @@ public sealed class ProductosController(IProductoService productos) : Controller
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ProductoDetalleDto> Actualizar(Guid id, GuardarProductoRequest request, CancellationToken ct) =>
         await productos.ActualizarAsync(id, request, ct);
+
+    /// <summary>CU-12: ofrece el producto en una sede, o reemplaza su precio y visibilidad. Sin precio, toma el precio base.</summary>
+    [HttpPut("{id:guid}/locales/{localId:guid}")]
+    [ProducesResponseType<ProductoDetalleDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ProductoDetalleDto> Publicar(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct) =>
+        await productos.PublicarAsync(id, localId, request, ct);
+
+    /// <summary>CU-12: retira el producto de esa sede (deja de existir allí; el catálogo maestro no cambia).</summary>
+    [HttpDelete("{id:guid}/locales/{localId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Retirar(Guid id, Guid localId, CancellationToken ct)
+    {
+        await productos.RetirarAsync(id, localId, ct);
+        return NoContent();
+    }
 }

@@ -60,6 +60,19 @@ public sealed record GuardarProductoRequest
     public bool Activo { get; init; } = true;
 }
 
+/// <summary>
+/// Ofrecer un producto en una sede (PUT: crea o reemplaza la oferta).
+/// Sin precio, la sede toma el precio base del producto (RN-59). "Agotado hoy" no se toca aquí: lo controla el local.
+/// </summary>
+public sealed record PublicarProductoRequest
+{
+    [Monto, MaximoDecimales(2)]
+    public decimal? Precio { get; init; }
+
+    /// <summary>Si se muestra en la carta de esa sede.</summary>
+    public bool Visible { get; init; } = true;
+}
+
 /// <summary>Filtros: ?buscar=lomo&amp;categoriaId=…&amp;soloActivos=true&amp;pagina=1&amp;tamano=20</summary>
 public sealed record ListarProductosQuery : PaginacionQuery
 {
