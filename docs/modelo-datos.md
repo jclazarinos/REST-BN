@@ -178,6 +178,7 @@ El total no se guarda: `SUM(cantidad × precio_unitario)` de los platos **no can
 - Solo se agregan platos en `Abierto`. El descuento es ≥ 0 y no supera el subtotal (422).
 - Cancelar el pedido cancela sus platos no entregados y libera la mesa.
 - Sin `pedidos.ver_todos`, el usuario ve solo los pedidos donde es mesero (los ajenos → 404).
+- **Ediciones simultáneas (RN-73, 2026-12-14):** concurrencia optimista con `xmin`, la columna de sistema de PostgreSQL (no se crea: la migración `ConcurrenciaPedido` es vacía en SQL). Todo cambio al pedido **o a sus platos** actualiza la fila de `pedidos` y el `UPDATE` exige el `xmin` leído; si otro guardó antes → 409 y no se guarda nada. Los platos solo se modifican con su pedido cargado.
 
 ### 🆕 `contadores_pedido` (v3.2)
 local_id FK (Cascade) · fecha date · ultimo int. **PK compuesta** (local_id, fecha).

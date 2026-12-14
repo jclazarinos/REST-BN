@@ -62,6 +62,7 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> AgregarDetalles(Guid id, AgregarDetallesRequest request, CancellationToken ct) =>
         await pedidos.AgregarDetallesAsync(id, request, ct);
@@ -72,6 +73,7 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> PedirCuenta(Guid id, CancellationToken ct) => await pedidos.PedirCuentaAsync(id, ct);
 
@@ -85,6 +87,7 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> Cancelar(Guid id, CancelarPedidoRequest request, CancellationToken ct) =>
         await pedidos.CancelarAsync(id, request, ct);
@@ -99,6 +102,7 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> CancelarDetalle(
         Guid id,
@@ -114,6 +118,7 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> AplicarDescuento(Guid id, AplicarDescuentoRequest request, CancellationToken ct) =>
         await pedidos.AplicarDescuentoAsync(id, request, ct);

@@ -59,6 +59,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var ahora = reloj.GetUtcNow().UtcDateTime;
+        TocarPedidosConPlatosModificados();
+
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
         foreach (var entry in ChangeTracker.Entries<IAuditable>())
         {
@@ -76,12 +78,50 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         {
             return await base.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            // RN-73: otro guardó el pedido entre nuestra lectura y este guardado. No se guardó nada (todo va en una
+            // transacción): hay que recargar y volver a decidir con los datos actuales.
+            throw new ConflictoException(
+                "Otra persona modificó este pedido al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
+        }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } indice,
         } && MensajesDeIndicesUnicos.TryGetValue(indice, out var mensaje))
         {
             throw new ConflictoException(mensaje);
+        }
+    }
+
+    /// <summary>
+    /// RN-73: Pedido es la raíz de su agregado. Cambiar un plato solo tocaría pedido_detalles y el xmin de pedidos no
+    /// se compararía; por eso se marca también el pedido como modificado (su actualizado_en), y su UPDATE lleva
+    /// "AND xmin = @leido". Si el pedido no está cargado, el plato se está modificando por fuera de su raíz: error.
+    /// </summary>
+    private void TocarPedidosConPlatosModificados()
+    {
+        var platos = ChangeTracker.Entries<PedidoDetalle>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .ToList();
+        if (platos.Count == 0)
+        {
+            return;
+        }
+
+        var pedidos = ChangeTracker.Entries<Pedido>().ToDictionary(e => e.Entity.Id);
+        foreach (var plato in platos)
+        {
+            if (!pedidos.TryGetValue(plato.Entity.PedidoId, out var pedido))
+            {
+                throw new InvalidOperationException(
+                    "Un plato se modifica a través de su pedido: carga el Pedido con sus Detalles antes de guardarlo (RN-73).");
+            }
+
+            if (pedido.State == EntityState.Unchanged)
+            {
+                pedido.Property(p => p.ActualizadoEn).IsModified = true;
+            }
         }
     }
 }

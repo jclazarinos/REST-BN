@@ -26,6 +26,9 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
     /// <summary>Estados en que un pedido ocupa su mesa (RN-25, RN-64). Mismo texto que EstadoPedido guardado como string.</summary>
     internal const string FiltroActivo = "estado IN ('Abierto', 'PorCobrar')";
 
+    /// <summary>Nombre de la propiedad sombra de concurrencia (RN-73).</summary>
+    internal const string VersionPedido = "Version";
+
     public void Configure(EntityTypeBuilder<Pedido> builder)
     {
         builder.ToTable("pedidos", t =>
@@ -35,6 +38,12 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
             t.HasCheckConstraint("ck_pedidos_motivo_cancelacion", "estado <> 'Cancelado' OR motivo_cancelacion IS NOT NULL");
             t.HasCheckConstraint("ck_pedidos_descuento", "descuento >= 0");
         });
+
+        // RN-73: concurrencia optimista sobre la raíz del agregado. "Version" es una propiedad sombra (no existe en
+        // Pedido: el dominio no sabe de persistencia) mapeada a xmin, la columna de sistema que PostgreSQL cambia en
+        // cada UPDATE. EF agrega "AND xmin = @leido" al UPDATE; si otro guardó antes, afecta 0 filas y lanza
+        // DbUpdateConcurrencyException. AppDbContext toca la raíz cuando cambia un plato, para que también cuente.
+        builder.Property<uint>(VersionPedido).IsRowVersion();
 
         builder.Property(p => p.Tipo).HasConversion<string>().HasMaxLength(20);
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(20);
