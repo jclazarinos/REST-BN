@@ -14,10 +14,13 @@ entidades y tablas), y nada se da por terminado si el board no refleja lo implem
 | Qué | Valor |
 |---|---|
 | Artefacto | "Venn Board de módulos", slug `f72b4375-38e7-47d6-b6fa-8ad6a589874c` |
-| Documento | colección `boards`, id `restaurante` → path `boards/restaurante` |
-| Herramientas | `db_get` para leer, `db_write` (op `update`, siempre con `ifVersion`) para escribir |
+| Tablero | `boards/restaurante` → `{ name, updatedAt, by, data: { v:2, modules[], rels[], seq{cu,rn,en,tb} } }` (~15 KB) |
+| Elementos | **un documento por elemento**: `boards/restaurante/elementos/{id}` (~0,5 KB cada uno) |
+| Herramientas | `db_get` / `db_query` para leer, `db_write` para escribir (con `ifVersion` si el documento ya existe) |
 
-Estructura del documento: `{ name, updatedAt, by, data: { v:1, modules[], elements[], rels[], seq{cu,rn,en,tb} } }`.
+Formato v2 (desde 2026-12-14). Antes (v1) todos los elementos iban dentro de `data.elements` del tablero y cada
+cambio reescribía ~80 KB; **ya no existe `data.elements` en `boards/restaurante`**: no lo vuelvas a escribir ahí.
+La página guarda por diferencia y escucha la subcolección, así que lo que escribas aparece en vivo en el board abierto.
 
 - **module**: `{id, name, color, desc, x, y, w, h}`. Ids `m_xxx` (`m_acc`, `m_car`, `m_sal`, `m_coc`, `m_del`, `m_caj`, `m_ext`, `m_f2`).
 - **element** (común): `{id, type: cu|rn|en|tb, code, name, desc, x, y, mods[]}` + campos del Kanban `estado, ord, asig, prio, fecha, checks`.
@@ -46,7 +49,7 @@ Estructura del documento: `{ name, updatedAt, by, data: { v:1, modules[], elemen
 2. Propón al usuario, en una lista corta: casos de uso (con permiso), reglas, entidades y tablas, y en qué módulo cae cada uno. **Espera el OK.**
 3. Escribe en el board (ver "Cómo escribir"). Los elementos nuevos llevan `🆕 Fase N.` (o nada si aún es propuesta).
 4. Si cambió una tabla, actualiza también `docs/modelo-datos.md` (el board y el documento no pueden contradecirse).
-5. **Crea las tareas en el Kanban** para cada elemento que se va a programar: `estado: "todo"` (o `"doing"` si empiezas ya, en la misma escritura para no escribir dos veces) y `checks` con las subtareas verificables, en `ok:false`. Típicas: entidad + configuración EF, migración revisada, servicio con sus reglas (una subtarea por excepción), endpoint con su permiso, y **un test por cada código HTTP** que el CU o la RN prometen. Muéstrale al usuario la lista de tareas.
+5. **Crea las tareas en el Kanban** para cada elemento que se va a programar: `estado: "todo"` (al empezar a programarlas, pásalas a `"doing"`: es una escritura pequeña por elemento) y `checks` con las subtareas verificables, en `ok:false`. Típicas: entidad + configuración EF, migración revisada, servicio con sus reglas (una subtarea por excepción), endpoint con su permiso, y **un test por cada código HTTP** que el CU o la RN prometen. Muéstrale al usuario la lista de tareas.
 6. Recién entonces programa (skill `/nuevo-modulo`), usando el board como especificación: campos y longitudes de la entidad, reglas → excepciones, CU → endpoints y permisos.
 7. Al terminar, aplica el Flujo B.
 
@@ -66,14 +69,23 @@ CU sin permiso, tablas sin entidad, FK con `ref` vacío, reglas sin CU que las a
 
 ## Cómo escribir sin pisar a nadie
 
-1. `db_get` del documento → guarda `version`.
-2. Construye el nuevo `data` completo a partir del leído (los arrays se reemplazan enteros: incluye **todos** los elementos y relaciones, no solo los nuevos).
-3. `db_write` con `[{op:"update", path:"boards/restaurante", ifVersion:<version>, data:{updatedAt:<epoch ms actual>, by:"claude", data:{…}}}]`.
-   - `updatedAt` debe ser mayor que el actual: si no, la página abierta ignora el cambio. Obtén la hora con `python -I -c "import time;print(int(time.time()*1000))"`.
-   - Si responde conflicto de versión, el usuario editó el board: vuelve al paso 1 y reaplica tus cambios sobre lo nuevo.
-4. Agrupa los cambios de un módulo en una sola escritura (cada escritura reenvía el documento completo, ~60 KB).
-5. Coordenadas: los módulos son rectángulos `(x, y, w, h)`; dentro, una columna de 232 px por tipo (cu, rn, en, tb) y filas cada 52 px empezando en `y + 78`.
-   Un elemento debe quedar **dentro** del rectángulo de su módulo (o en el hueco entre dos, si es compartido).
+**Elementos (lo habitual: crear, editar, mover tarjetas del Kanban)**
+1. Lee solo los elementos que vas a tocar: `db_get boards/restaurante/elementos/{id}` (o `db_query` sobre la colección
+   `boards/restaurante/elementos` con `where` sobre campos simples, p. ej. `{"estado":"todo"}` o `{"type":"rn"}`). Guarda su `version`.
+2. Editar: `db_write` con `{op:"update", path:"boards/restaurante/elementos/{id}", ifVersion:<version>, data:{…solo los campos que cambian…, by:"claude"}}`.
+   `update` fusiona campos, pero los **arrays se reemplazan enteros** (`checks`, `attrs`, `mods`, `fns`): mándalos completos.
+3. Crear: `{op:"set", path:"boards/restaurante/elementos/{nuevoId}", data:{…elemento completo…, by:"claude"}}` (sin `ifVersion`),
+   y en la misma llamada sube `seq` del tablero (`{op:"update", path:"boards/restaurante", ifVersion:…, data:{data:{seq:{…}}}}`).
+4. Borrar: `{op:"delete", path:"boards/restaurante/elementos/{id}", ifVersion:…}` y quita sus relaciones de `rels` en el tablero.
+5. Hasta 50 operaciones por llamada; agrupa las de un bloque en una llamada.
+
+**Tablero (módulos, relaciones, `seq`)**: `db_get boards/restaurante`, y `db_write` `update` con `ifVersion`. `rels` y `modules`
+son arrays: mándalos completos. No hace falta tocar `updatedAt`.
+
+Si una escritura responde conflicto de versión, alguien editó ese documento: vuelve a leerlo y reaplica tu cambio.
+
+Coordenadas: los módulos son rectángulos `(x, y, w, h)`; dentro, una columna de 232 px por tipo (cu, rn, en, tb) y filas cada 52 px
+empezando en `y + 78`. Un elemento debe quedar **dentro** del rectángulo de su módulo (o en el hueco entre dos, si es compartido).
 
 ## Al terminar
 
