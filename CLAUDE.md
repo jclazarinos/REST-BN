@@ -72,4 +72,6 @@ Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligat
 ## Dominio (roles)
 
 `Admin` (todo), `Mesero` (mesas y pedidos), `Cocinero` (cola de cocina), `Cajero` (cobros y cierre de caja).
-Módulos pendientes: Productos (platos de la carta), Mesas, Pedidos (+ detalle), Cocina, Pagos/Caja.
+Hechos: Acceso (locales, roles, permisos, personal) y Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy).
+Pendientes, en este orden: Mesas → Pedidos (+ detalle) y Cocina → Delivery → Caja (turnos, cuentas, pagos) → Comprobantes → DNI/RUC.
+El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.
