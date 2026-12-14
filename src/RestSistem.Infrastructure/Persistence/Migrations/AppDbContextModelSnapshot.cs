@@ -314,11 +314,19 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
 
+                    b.Property<DateTime?>("EntregadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entregado_en");
+
                     b.Property<string>("EstadoCocina")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("estado_cocina");
+
+                    b.Property<DateTime?>("IniciadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("iniciado_en");
 
                     b.Property<DateTime?>("ListoEn")
                         .HasColumnType("timestamp with time zone")
@@ -355,6 +363,10 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductoId")
                         .HasDatabaseName("ix_pedido_detalles_producto_id");
+
+                    b.HasIndex("EstadoCocina", "CreadoEn")
+                        .HasDatabaseName("ix_pedido_detalles_en_curso")
+                        .HasFilter("estado_cocina IN ('Pendiente', 'EnPreparacion', 'Listo')");
 
                     b.ToTable("pedido_detalles", null, t =>
                         {

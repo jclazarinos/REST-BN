@@ -83,6 +83,12 @@ internal sealed class PedidoDetalleConfiguration : IEntityTypeConfiguration<Pedi
         builder.Property(d => d.EstadoCocina).HasConversion<string>().HasMaxLength(20);
         builder.Property(d => d.MotivoCancelacion).HasMaxLength(PedidoDetalle.MotivoMaxLength);
 
+        // CU-23: la cola y el pase leen solo los platos vivos, en orden de llegada. La tabla crece cada día y casi todo
+        // queda Entregado o Cancelado: el índice parcial solo guarda las pocas filas que la cocina consulta.
+        builder.HasIndex(d => new { d.EstadoCocina, d.CreadoEn })
+            .HasFilter("estado_cocina IN ('Pendiente', 'EnPreparacion', 'Listo')")
+            .HasDatabaseName("ix_pedido_detalles_en_curso");
+
         // Restrict: un producto con ventas no se borra (los productos solo se desactivan).
         builder.HasOne(d => d.Producto).WithMany().HasForeignKey(d => d.ProductoId).OnDelete(DeleteBehavior.Restrict);
     }

@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.2** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.3** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -193,11 +193,19 @@ El número se obtiene con un upsert atómico: `INSERT … ON CONFLICT (local_id,
 | precio_unitario | numeric(10,2) | ⭐ **snapshot** de `producto_locales.precio` al momento de pedir |
 | nota | varchar(200) NULL | "sin cebolla" |
 | estado_cocina | varchar(20) | `Pendiente → EnPreparacion → Listo → Entregado` · `Cancelado` |
+| iniciado_en | timestamptz NULL | 🆕 v3.3: cuándo cocina lo empezó (NULL si saltó a Listo o no requiere cocina) |
 | listo_en | timestamptz NULL | |
+| entregado_en | timestamptz NULL | 🆕 v3.3: cuándo el mesero lo entregó |
 | motivo_cancelacion | varchar(200) NULL | 🆕 v3.2: obligatorio al cancelar un plato que ya estaba en preparación o listo |
 
 🆕 v3.2: un plato de un producto con `requiere_cocina = false` nace `Listo`. El producto debe estar publicado, visible, activo, con su categoría activa y no agotado hoy en el local (422).
 Cancelar un plato: si está `Pendiente`, basta `pedidos.crear`; si está `EnPreparacion` o `Listo`, exige `pedidos.cancelar` (403) y motivo; `Entregado` no se cancela (422).
+
+🆕 v3.3, cocina:
+- **Ciclo (RN-33), solo hacia adelante:** cocina (`cocina.actualizar`) hace `Pendiente → EnPreparacion → Listo` (puede saltar de `Pendiente` a `Listo`); el mesero (`pedidos.crear`) hace `Listo → Entregado`. No se retrocede: un error se corrige cancelando el plato. `Entregado` y `Cancelado` son finales (422).
+- El estado del pedido no frena la cocina (un Para llevar se cobra antes de que salga la comida).
+- Los cambios de estado pasan por el pedido (RN-73): editar a la vez el mismo pedido → 409.
+- **La cola** son los platos `Pendiente` y `EnPreparacion` del local, por orden de llegada (`creado_en`); **el pase** son los `Listo`. Índice parcial `ix_pedido_detalles_en_curso (estado_cocina, creado_en) WHERE estado_cocina IN ('Pendiente','EnPreparacion','Listo')`.
 
 ### 🆕 `entregas`: delivery, 1:1 con pedidos de tipo Delivery
 pedido_id FK **único** (Cascade) · direccion varchar(250) · referencia varchar(200) NULL · nombre_contacto varchar(100) ·

@@ -155,8 +155,7 @@ public class Pedido : Entidad
             throw new ReglaDominioException($"El pedido ya está {Estado}: no se puede modificar.");
         }
 
-        var detalle = _detalles.SingleOrDefault(d => d.Id == detalleId)
-            ?? throw new ReglaDominioException("El plato no pertenece a este pedido.");
+        var detalle = PlatoDe(detalleId);
 
         // Se comprueba ANTES de tocar el plato: si falla, la entidad queda como estaba.
         if (!detalle.EstaCancelado && Descuento > Subtotal() - detalle.Importe)
@@ -166,6 +165,29 @@ public class Pedido : Entidad
 
         detalle.Cancelar(motivo);
     }
+
+    /// <summary>
+    /// CU-24 y RN-33: la cocina avanza un plato. Pasa por la raíz para que el cambio cuente como cambio del pedido (RN-73).
+    /// El estado del pedido no importa: un Para llevar se cobra antes de que salga la comida.
+    /// </summary>
+    public PedidoDetalle CambiarEstadoPlato(Guid detalleId, EstadoCocina destino, DateTime ahora)
+    {
+        var detalle = PlatoDe(detalleId);
+        detalle.CambiarEstadoCocina(destino, ahora);
+        return detalle;
+    }
+
+    /// <summary>CU-43 y RN-33: el mesero entrega un plato Listo.</summary>
+    public PedidoDetalle EntregarPlato(Guid detalleId, DateTime ahora)
+    {
+        var detalle = PlatoDe(detalleId);
+        detalle.Entregar(ahora);
+        return detalle;
+    }
+
+    private PedidoDetalle PlatoDe(Guid detalleId) =>
+        _detalles.SingleOrDefault(d => d.Id == detalleId)
+            ?? throw new ReglaDominioException("El plato no pertenece a este pedido.");
 
     /// <summary>RN-67: monto fijo entre 0 y el subtotal, mientras el pedido siga activo.</summary>
     public void AplicarDescuento(decimal monto)

@@ -5,7 +5,8 @@ namespace RestSistem.UnitTests.Dominio;
 
 /// <summary>
 /// El ciclo del pedido sin BD: RN-27 (salón con mesa), RN-29 (solo Abierto), RN-31 (total), RN-66 (sin cocina nace Listo),
-/// RN-67 (tope del descuento), RN-68 (cuenta con platos), RN-69 (cancelar), RN-71 (estado del plato).
+/// RN-67 (tope del descuento), RN-68 (cuenta con platos), RN-69 (cancelar), RN-71 (estado del plato),
+/// RN-33 (ciclo de cocina: solo avanza; entregar exige Listo).
 /// </summary>
 public sealed class PedidoTests
 {
@@ -216,5 +217,116 @@ public sealed class PedidoTests
         var p = Salon();
         Plato(p, cantidad: 2, precio: 30m);
         Assert.Throws<ReglaDominioException>(() => p.AplicarDescuento((decimal)monto)); // InlineData no admite decimal
+    }
+
+    // ---------- Cocina (RN-33) ----------
+
+    private static readonly DateTime Despues = Ahora.AddMinutes(12);
+
+    [Fact]
+    public void Cocina_avanza_Pendiente_EnPreparacion_Listo_y_registra_los_tiempos()
+    {
+        var p = Salon();
+        var plato = Plato(p);
+
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.EnPreparacion, Ahora);
+        Assert.Equal(EstadoCocina.EnPreparacion, plato.EstadoCocina);
+        Assert.Equal(Ahora, plato.IniciadoEn);
+
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Despues);
+        Assert.Equal(EstadoCocina.Listo, plato.EstadoCocina);
+        Assert.Equal(Despues, plato.ListoEn);
+    }
+
+    [Fact]
+    public void Pendiente_puede_saltar_a_Listo()
+    {
+        var p = Salon();
+        var plato = Plato(p);
+
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Ahora);
+
+        Assert.Equal(EstadoCocina.Listo, plato.EstadoCocina);
+        Assert.Null(plato.IniciadoEn); // nunca estuvo en preparación: no se inventa la hora
+    }
+
+    [Fact]
+    public void No_retrocede_ni_repite_estado()
+    {
+        var p = Salon();
+        var plato = Plato(p);
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Ahora);
+
+        var retroceso = Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(plato.Id, EstadoCocina.EnPreparacion, Despues));
+        var repetido = Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Despues));
+
+        Assert.Contains("solo avanza", retroceso.Message);
+        Assert.Contains("ya está Listo", repetido.Message);
+        Assert.Equal(Ahora, plato.ListoEn); // nada cambió
+    }
+
+    [Theory]
+    [InlineData(EstadoCocina.Pendiente)]
+    [InlineData(EstadoCocina.Entregado)]
+    [InlineData(EstadoCocina.Cancelado)]
+    public void La_cocina_solo_marca_EnPreparacion_o_Listo(EstadoCocina destino)
+    {
+        var p = Salon();
+        var plato = Plato(p);
+
+        Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(plato.Id, destino, Ahora));
+        Assert.Equal(EstadoCocina.Pendiente, plato.EstadoCocina);
+    }
+
+    [Fact]
+    public void Cancelado_y_Entregado_son_finales()
+    {
+        var p = Salon();
+        var cancelado = Plato(p);
+        var entregado = Plato(p, requiereCocina: false); // nace Listo
+        p.CancelarDetalle(cancelado.Id, motivo: null);
+        p.EntregarPlato(entregado.Id, Ahora);
+
+        Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(cancelado.Id, EstadoCocina.EnPreparacion, Despues));
+        Assert.Throws<ReglaDominioException>(() => p.EntregarPlato(cancelado.Id, Despues));
+        Assert.Throws<ReglaDominioException>(() => p.EntregarPlato(entregado.Id, Despues));
+    }
+
+    [Fact]
+    public void Entregar_exige_Listo_y_registra_la_hora()
+    {
+        var p = Salon();
+        var plato = Plato(p);
+
+        var error = Assert.Throws<ReglaDominioException>(() => p.EntregarPlato(plato.Id, Ahora));
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Ahora);
+        p.EntregarPlato(plato.Id, Despues);
+
+        Assert.Contains("Pendiente", error.Message);
+        Assert.Equal(EstadoCocina.Entregado, plato.EstadoCocina);
+        Assert.Equal(Despues, plato.EntregadoEn);
+    }
+
+    [Fact]
+    public void La_cocina_sigue_aunque_el_pedido_haya_pedido_la_cuenta()
+    {
+        // Un Para llevar se cobra antes de que salga la comida: el estado del pedido no frena la cocina.
+        var p = Salon();
+        var plato = Plato(p);
+        p.PedirCuenta();
+
+        p.CambiarEstadoPlato(plato.Id, EstadoCocina.Listo, Ahora);
+        p.EntregarPlato(plato.Id, Despues);
+
+        Assert.Equal(EstadoCocina.Entregado, plato.EstadoCocina);
+    }
+
+    [Fact]
+    public void Avanzar_plato_de_otro_pedido_falla()
+    {
+        var p = Salon();
+        var deOtro = Plato(Salon());
+
+        Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(deOtro.Id, EstadoCocina.Listo, Ahora));
     }
 }
