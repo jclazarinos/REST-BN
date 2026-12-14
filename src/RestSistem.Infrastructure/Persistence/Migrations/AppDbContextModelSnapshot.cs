@@ -69,6 +69,26 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("categorias", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.ContadorPedido", b =>
+                {
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha");
+
+                    b.Property<int>("Ultimo")
+                        .HasColumnType("integer")
+                        .HasColumnName("ultimo");
+
+                    b.HasKey("LocalId", "Fecha")
+                        .HasName("pk_contadores_pedido");
+
+                    b.ToTable("contadores_pedido", (string)null);
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Local", b =>
                 {
                     b.Property<Guid>("Id")
@@ -126,6 +146,219 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_locales_nombre");
 
                     b.ToTable("locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Mesa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<int>("Capacidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("capacidad");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.Property<string>("Zona")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("zona");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mesas");
+
+                    b.HasIndex("LocalId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mesas_local_id_numero");
+
+                    b.ToTable("mesas", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_mesas_capacidad", "capacidad > 0");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime?>("CerradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cerrado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<decimal>("Descuento")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("descuento");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<Guid?>("MesaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mesa_id");
+
+                    b.Property<Guid>("MeseroId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mesero_id");
+
+                    b.Property<string>("ModoDivision")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("modo_division");
+
+                    b.Property<string>("MotivoCancelacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_cancelacion");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("observaciones");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pedidos");
+
+                    b.HasIndex("MesaId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_pedidos_mesa_activa")
+                        .HasFilter("estado IN ('Abierto', 'PorCobrar')");
+
+                    b.HasIndex("MeseroId")
+                        .HasDatabaseName("ix_pedidos_mesero_id");
+
+                    b.HasIndex("LocalId", "Fecha", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pedidos_local_id_fecha_numero");
+
+                    b.ToTable("pedidos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pedidos_descuento", "descuento >= 0");
+
+                            t.HasCheckConstraint("ck_pedidos_motivo_cancelacion", "estado <> 'Cancelado' OR motivo_cancelacion IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_pedidos_salon_con_mesa", "tipo <> 'Salon' OR mesa_id IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.PedidoDetalle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("EstadoCocina")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado_cocina");
+
+                    b.Property<DateTime?>("ListoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("listo_en");
+
+                    b.Property<string>("MotivoCancelacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_cancelacion");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nota");
+
+                    b.Property<Guid>("PedidoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_id");
+
+                    b.Property<decimal>("PrecioUnitario")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("precio_unitario");
+
+                    b.Property<Guid>("ProductoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("producto_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pedido_detalles");
+
+                    b.HasIndex("PedidoId")
+                        .HasDatabaseName("ix_pedido_detalles_pedido_id");
+
+                    b.HasIndex("ProductoId")
+                        .HasDatabaseName("ix_pedido_detalles_producto_id");
+
+                    b.ToTable("pedido_detalles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pedido_detalles_cantidad", "cantidad > 0");
+                        });
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Permiso", b =>
@@ -475,6 +708,78 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("usuario_locales", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.ContadorPedido", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_contadores_pedido_locales_local_id");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Mesa", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mesas_locales_local_id");
+
+                    b.Navigation("Local");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pedidos_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Mesa", "Mesa")
+                        .WithMany()
+                        .HasForeignKey("MesaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pedidos_mesas_mesa_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", "Mesero")
+                        .WithMany()
+                        .HasForeignKey("MeseroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pedidos_usuarios_mesero_id");
+
+                    b.Navigation("Local");
+
+                    b.Navigation("Mesa");
+
+                    b.Navigation("Mesero");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.PedidoDetalle", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Pedido", "Pedido")
+                        .WithMany("Detalles")
+                        .HasForeignKey("PedidoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pedido_detalles_pedidos_pedido_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Producto", "Producto")
+                        .WithMany()
+                        .HasForeignKey("ProductoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pedido_detalles_productos_producto_id");
+
+                    b.Navigation("Pedido");
+
+                    b.Navigation("Producto");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Categoria", "Categoria")
@@ -577,6 +882,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Rol");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
+                {
+                    b.Navigation("Detalles");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>

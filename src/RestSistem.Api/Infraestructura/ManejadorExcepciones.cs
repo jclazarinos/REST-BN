@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 using RestSistem.Application.Common.Exceptions;
+using RestSistem.Domain.Common;
 
 namespace RestSistem.Api.Infraestructura;
 
@@ -25,6 +26,7 @@ internal sealed class ManejadorExcepciones(
             NoAutorizadoException e => (StatusCodes.Status401Unauthorized, "No autorizado", e.Message),
             AccesoDenegadoException e => (StatusCodes.Status403Forbidden, "Acceso denegado", e.Message),
             ReglaNegocioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
+            ReglaDominioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
                 (StatusCodes.Status409Conflict, "Conflicto", "El registro ya existe."),
             _ => (StatusCodes.Status500InternalServerError, "Error interno", "Ocurrió un error inesperado."),

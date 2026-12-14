@@ -23,6 +23,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<Producto> Productos => Set<Producto>();
     public DbSet<ProductoLocal> ProductoLocales => Set<ProductoLocal>();
 
+    // Salón y pedidos
+    public DbSet<Mesa> Mesas => Set<Mesa>();
+    public DbSet<Pedido> Pedidos => Set<Pedido>();
+    public DbSet<PedidoDetalle> PedidoDetalles => Set<PedidoDetalle>();
+    public DbSet<ContadorPedido> ContadoresPedido => Set<ContadorPedido>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.

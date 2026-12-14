@@ -172,3 +172,35 @@ Content-Type: application/json
 {
   "agotado": true
 }
+
+### ---------- Mesas del local de la sesión ----------
+### Plano del salón: activas, con ocupada y el id del pedido activo (cualquier personal con local)
+GET {{host}}/api/mesas
+Authorization: Bearer {{token}}
+
+### Gestión: también las inactivas
+GET {{host}}/api/mesas?incluirInactivas=true
+Authorization: Bearer {{token}}
+
+### Crear mesa (mesas.gestionar). Número único dentro del local → 409 si se repite
+POST {{host}}/api/mesas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "numero": 1,
+  "capacidad": 4,
+  "zona": "Terraza"
+}
+
+### Editar o retirar (activa: false). No hay DELETE
+PUT {{host}}/api/mesas/pega-aqui-id-de-la-mesa
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "numero": 1,
+  "capacidad": 6,
+  "zona": "Terraza",
+  "activa": true
+}

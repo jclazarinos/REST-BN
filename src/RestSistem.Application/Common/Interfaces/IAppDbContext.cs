@@ -24,5 +24,11 @@ public interface IAppDbContext
     DbSet<Producto> Productos { get; }
     DbSet<ProductoLocal> ProductoLocales { get; }
 
+    // Salón y pedidos
+    DbSet<Mesa> Mesas { get; }
+    DbSet<Pedido> Pedidos { get; }
+    DbSet<PedidoDetalle> PedidoDetalles { get; }
+    DbSet<ContadorPedido> ContadoresPedido { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

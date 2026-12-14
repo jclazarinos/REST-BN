@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.2** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -8,7 +8,7 @@ Todas las tablas tienen `id uuid PK` (Guid v7), `creado_en timestamptz` y `actua
 Nombres en `snake_case`. Enums guardados como `varchar`. Dinero siempre en `numeric(10,2)`.
 ✅ = ya existe · 🆕 = fase 1 · 🔮 = fase 2
 
-## Mapa por módulos (23 tablas en fase 1 + 4 en fase 2)
+## Mapa por módulos (24 tablas en fase 1 + 4 en fase 2)
 
 ```
 ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPROBANTES          SERVICIOS EXTERNOS
@@ -16,8 +16,8 @@ ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPR
 locales           categorias ✅         mesas                      turnos_caja                  documentos_consultados
 usuarios ✅       productos             pedidos                    cuentas                      comprobante_envios
 refresh_tokens ✅ producto_locales      pedido_detalles            cuenta_items
-roles                                   entregas                   pagos                        FASE 2 🔮
-permisos                                                           series_comprobante           clientes, promociones,
+roles                                   contadores_pedido          pagos                        FASE 2 🔮
+permisos                                entregas                   series_comprobante           clientes, promociones,
 rol_permisos                                                       comprobantes                 promocion_locales,
 usuario_locales                                                    comprobante_detalles         reservas
 ```
@@ -39,6 +39,7 @@ erDiagram
 
     locales ||--o{ mesas : ""
     locales ||--o{ pedidos : ""
+    locales ||--o{ contadores_pedido : ""
     mesas |o--o{ pedidos : ""
     usuarios ||--o{ pedidos : "mesero"
     pedidos ||--|{ pedido_detalles : ""
@@ -146,14 +147,16 @@ Solo se publica un producto activo en un local activo (422). La carta de una sed
 ## 3. Salón, pedidos, cocina y delivery
 
 ### 🆕 `mesas`
-local_id FK (Restrict) · numero int (**único por local**) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
+local_id FK (Restrict) · numero int (**único por local**, 409; otro local puede repetirlo) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
 El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un pedido `Abierto` o `PorCobrar`.
+🆕 v3.2: sin `DELETE`; una mesa se desactiva. Todo se filtra por el local de la sesión.
 
 ### 🆕 `pedidos`
 | Columna | Tipo | Regla |
 |---|---|---|
 | local_id | uuid FK→locales | Restrict |
-| numero | int identity | número legible ("Pedido #152") |
+| fecha | date | 🆕 v3.2: fecha de Lima en que se abrió |
+| numero | int | 🆕 v3.2: **por local y por día** (#1, #2…); sale de `contadores_pedido`. Único (local_id, fecha, numero) |
 | tipo | varchar(20) | `Salon` / `ParaLlevar` / `Delivery` |
 | mesa_id | uuid FK→mesas NULL | obligatorio si tipo = Salon (CHECK) |
 | mesero_id | uuid FK→usuarios | Restrict |
@@ -163,9 +166,22 @@ El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un ped
 | observaciones | varchar(300) NULL | |
 | cerrado_en | timestamptz NULL | |
 | motivo_cancelacion | varchar(200) NULL | obligatorio si está Cancelado (CHECK) |
-| cliente_id / promocion_id | uuid NULL | 🔮 fase 2 |
+| cliente_id / promocion_id | uuid NULL | 🔮 fase 2 (no se crean aún) |
 
-El total no se guarda: `SUM(cantidad × precio_unitario) − descuento`.
+El total no se guarda: `SUM(cantidad × precio_unitario)` de los platos **no cancelados** `− descuento`.
+
+🆕 v3.2, reglas:
+- **Una mesa, un pedido abierto:** índice único parcial `(mesa_id) WHERE estado IN ('Abierto','PorCobrar')` → 409. El servicio lo comprueba, pero solo la BD lo garantiza ante dos meseros simultáneos.
+- La mesa debe ser del local de la sesión (404) y estar activa (422).
+- `POST /api/pedidos` acepta `Salon` y `ParaLlevar`; `Delivery` → 422 (se crea con su entrega).
+- Se puede abrir un pedido de salón **sin platos** (la mesa queda ocupada); pedir la cuenta exige al menos un plato no cancelado (422).
+- Solo se agregan platos en `Abierto`. El descuento es ≥ 0 y no supera el subtotal (422).
+- Cancelar el pedido cancela sus platos no entregados y libera la mesa.
+- Sin `pedidos.ver_todos`, el usuario ve solo los pedidos donde es mesero (los ajenos → 404).
+
+### 🆕 `contadores_pedido` (v3.2)
+local_id FK (Cascade) · fecha date · ultimo int. **PK compuesta** (local_id, fecha).
+El número se obtiene con un upsert atómico: `INSERT … ON CONFLICT (local_id, fecha) DO UPDATE SET ultimo = contadores_pedido.ultimo + 1 RETURNING ultimo`.
 
 ### 🆕 `pedido_detalles`: también es la cola de cocina
 | Columna | Tipo | Regla |
@@ -177,6 +193,10 @@ El total no se guarda: `SUM(cantidad × precio_unitario) − descuento`.
 | nota | varchar(200) NULL | "sin cebolla" |
 | estado_cocina | varchar(20) | `Pendiente → EnPreparacion → Listo → Entregado` · `Cancelado` |
 | listo_en | timestamptz NULL | |
+| motivo_cancelacion | varchar(200) NULL | 🆕 v3.2: obligatorio al cancelar un plato que ya estaba en preparación o listo |
+
+🆕 v3.2: un plato de un producto con `requiere_cocina = false` nace `Listo`. El producto debe estar publicado, visible, activo, con su categoría activa y no agotado hoy en el local (422).
+Cancelar un plato: si está `Pendiente`, basta `pedidos.crear`; si está `EnPreparacion` o `Listo`, exige `pedidos.cancelar` (403) y motivo; `Entregado` no se cancela (422).
 
 ### 🆕 `entregas`: delivery, 1:1 con pedidos de tipo Delivery
 pedido_id FK **único** (Cascade) · direccion varchar(250) · referencia varchar(200) NULL · nombre_contacto varchar(100) ·
