@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 
 using RestSistem.Application.Common.Models;
+using RestSistem.Application.Common.Validacion;
 using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Pedidos;
@@ -108,4 +109,32 @@ public sealed record AgregarDetallesRequest
 {
     [Required, MinLength(1), MaxLength(50)]
     public required List<DetallePedidoRequest> Detalles { get; init; }
+}
+
+/// <summary>CU-21. RN-30: el motivo es obligatorio (400 si falta; la BD lo exige además con un CHECK).</summary>
+public sealed record CancelarPedidoRequest
+{
+    [Required, StringLength(Pedido.MotivoMaxLength)]
+    public required string Motivo { get; init; }
+}
+
+/// <summary>
+/// CU-42. El motivo es opcional en la forma: si el plato sigue Pendiente no hace falta;
+/// si cocina ya lo empezó, lo exige la regla de negocio (RN-71, 422).
+/// </summary>
+public sealed record CancelarDetalleRequest
+{
+    [StringLength(PedidoDetalle.MotivoMaxLength)]
+    public string? Motivo { get; init; }
+}
+
+/// <summary>
+/// CU-22. Monto fijo en soles; 0 quita el descuento. decimal? + [Required]: sin el "?", un cuerpo vacío
+/// llegaría como 0 y quitaría el descuento en silencio. El tope (no superar el subtotal) es RN-67 (422).
+/// </summary>
+public sealed record AplicarDescuentoRequest
+{
+    [Required, MaximoDecimales(2)]
+    [Range(typeof(decimal), "0", MontoAttribute.Maximo, ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
+    public required decimal? Monto { get; init; }
 }

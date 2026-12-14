@@ -17,7 +17,8 @@ namespace RestSistem.IntegrationTests;
 /// <summary>
 /// CU-17 Tomar pedido · CU-18 Agregar platos · RN-24/27/28/29 · RN-64 (una mesa, un pedido) · RN-65 (mesa válida)
 /// · RN-66 (sin cocina nace Listo) · RN-70 (número por local y día) · RN-72 (delivery aparte)
-/// · CU-19 Ver pedidos · RN-23 (solo el local de la sesión) · RN-31 (total calculado) · RN-32 (sin ver_todos, solo los propios).
+/// · CU-19 Ver pedidos · RN-23 (solo el local de la sesión) · RN-31 (total calculado) · RN-32 (sin ver_todos, solo los propios)
+/// · CU-20 Pedir la cuenta · CU-21 Cancelar · CU-22 Descuento · CU-42 Quitar un plato · RN-30/67/68/69/71.
 /// Cada test usa un local NUEVO: su numeración del día empieza en #1 y su carta solo tiene lo que el test publica.
 /// </summary>
 [Collection(ApiCollection.Nombre)]
@@ -76,13 +77,19 @@ public sealed class PedidosTests(ApiFactory api)
         return (await resp.Content.ReadFromJsonAsync<ResultadoPaginado<PedidoResumenDto>>(Json.Opciones))!;
     }
 
-    /// <summary>Hasta que exista POST …/pedir-cuenta (bloque D): cambia el estado en la BD con la regla del dominio.</summary>
-    private Task PedirCuentaEnBdAsync(Guid pedidoId) => api.ConDbAsync(async db =>
-    {
-        var p = await db.Pedidos.Include(x => x.Detalles).SingleAsync(x => x.Id == pedidoId);
-        p.PedirCuenta();
-        return await db.SaveChangesAsync();
-    });
+    private static async Task PedirCuentaAsync(HttpClient cliente, Guid pedidoId) =>
+        Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsync($"{Ruta}/{pedidoId}/pedir-cuenta", null)).StatusCode);
+
+    /// <summary>
+    /// Hasta que existan los endpoints de cocina, el plato se mueve en la cola con un UPDATE directo
+    /// (la entidad no expone esas transiciones todavía).
+    /// </summary>
+    private Task PonerEnCocinaAsync(Guid detalleId, EstadoCocina estado) => api.ConDbAsync(db =>
+        db.Database.ExecuteSqlAsync($"UPDATE pedido_detalles SET estado_cocina = {estado.ToString()} WHERE id = {detalleId}"));
+
+    private static Task<HttpResponseMessage> CancelarPlatoAsync(HttpClient cliente, PedidoDto pedido, Guid productoId, string? motivo) =>
+        cliente.PostAsJsonAsync($"{Ruta}/{pedido.Id}/detalles/{pedido.Detalles.Single(d => d.ProductoId == productoId).Id}/cancelar",
+            new { motivo });
 
     private static async Task<string> DetalleDelErrorAsync(HttpResponseMessage resp) => await resp.Content.ReadAsStringAsync();
 
@@ -410,13 +417,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
-        // Hasta que exista POST …/pedir-cuenta (bloque D), se cambia el estado directo en la BD con la regla del dominio.
-        await api.ConDbAsync(async db =>
-        {
-            var p = await db.Pedidos.Include(x => x.Detalles).SingleAsync(x => x.Id == pedido.Id);
-            p.PedirCuenta();
-            return await db.SaveChangesAsync();
-        });
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
 
         var resp = await e.Mesero.PostAsJsonAsync($"{Ruta}/{pedido.Id}/detalles", new { detalles = new[] { new { productoId = e.Gaseosa } } });
 
@@ -446,7 +447,7 @@ public sealed class PedidosTests(ApiFactory api)
         var p1 = await ParaLlevarAsync(e.Mesero, e.Plato);
         var p2 = await ParaLlevarAsync(e.Mesero, e.Plato);
         var p3 = await ParaLlevarAsync(e.Mesero, e.Gaseosa);
-        await PedirCuentaEnBdAsync(p2.Id);
+        await PedirCuentaAsync(e.Mesero, p2.Id);
 
         var pagina1 = await ListarAsync(e.Mesero, "?estado=Abierto&tamano=1");
         var pagina2 = await ListarAsync(e.Mesero, "?estado=Abierto&tamano=1&pagina=2");
@@ -582,15 +583,9 @@ public sealed class PedidosTests(ApiFactory api)
             detalles = new object[] { new { productoId = e.Plato, cantidad = 2 }, new { productoId = e.Gaseosa, cantidad = 1 } },
         });
         Assert.Equal(75m, pedido.Total);
-        var gaseosa = pedido.Detalles.Single(d => d.ProductoId == e.Gaseosa);
-        // Hasta que existan los endpoints del bloque D, se cancela el plato y se aplica el descuento en la BD con el dominio.
-        await api.ConDbAsync(async db =>
-        {
-            var p = await db.Pedidos.Include(x => x.Detalles).SingleAsync(x => x.Id == pedido.Id);
-            p.CancelarDetalle(gaseosa.Id, "Se equivocó de bebida");
-            p.AplicarDescuento(10m);
-            return await db.SaveChangesAsync();
-        });
+        // La gaseosa nace Listo: cancelarla exige pedidos.cancelar y motivo (lo hace el administrador).
+        (await CancelarPlatoAsync(e.Admin, pedido, e.Gaseosa, "Se equivocó de bebida")).EnsureSuccessStatusCode();
+        (await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 10m })).EnsureSuccessStatusCode();
 
         var detalle = (await e.Mesero.GetFromJsonAsync<PedidoDto>($"{Ruta}/{pedido.Id}", Json.Opciones))!;
         var fila = Assert.Single((await ListarAsync(e.Mesero)).Items);
@@ -603,5 +598,293 @@ public sealed class PedidosTests(ApiFactory api)
         Assert.Equal(10m, fila.Descuento);
         Assert.Equal(60m, fila.Total);
         Assert.Equal(2, fila.CantidadPlatos);
+    }
+
+    // ---------- CU-20: pedir la cuenta (bloque D) ----------
+
+    [Fact]
+    public async Task Pedir_cuenta_pasa_a_PorCobrar()
+    {
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new { tipo = "Salon", mesaId = e.Mesa.Id, detalles = new[] { new { productoId = e.Plato } } });
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{pedido.Id}/pedir-cuenta", null);
+        var mesa = (await e.Mesero.GetFromJsonAsync<MesaDto>($"/api/mesas/{e.Mesa.Id}", Json.Opciones))!;
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(EstadoPedido.PorCobrar, (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.Estado);
+        // La mesa sigue ocupada hasta que Caja lo cobre.
+        Assert.Equal(pedido.Id, mesa.PedidoActivoId);
+    }
+
+    [Fact]
+    public async Task Pedir_cuenta_dos_veces_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{pedido.Id}/pedir-cuenta", null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Pedir_cuenta_sin_platos_422()
+    {
+        // RN-68: una mesa abierta sin platos se cancela, no se cobra.
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new { tipo = "Salon", mesaId = e.Mesa.Id });
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{pedido.Id}/pedir-cuenta", null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("no tiene platos", await DetalleDelErrorAsync(resp));
+    }
+
+    [Fact]
+    public async Task Pedir_cuenta_de_pedido_inexistente_404()
+    {
+        var e = await PrepararAsync();
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{Guid.NewGuid()}/pedir-cuenta", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+    }
+
+    // ---------- CU-21: cancelar el pedido · RN-30 · RN-69 ----------
+
+    [Fact]
+    public async Task Cancelar_pedido_200()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Los clientes se retiraron" });
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(EstadoPedido.Cancelado, (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.Estado);
+    }
+
+    [Fact]
+    public async Task Mesero_no_cancela_pedidos_403()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Mesero.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Me equivoqué" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"motivo\":\"   \"}")]
+    public async Task Cancelar_sin_motivo_400(string json)
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Admin.PostAsync($"{Ruta}/{pedido.Id}/cancelar",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cancelar_libera_la_mesa_y_cancela_sus_platos()
+    {
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new
+        {
+            tipo = "Salon",
+            mesaId = e.Mesa.Id,
+            detalles = new object[] { new { productoId = e.Plato }, new { productoId = e.Gaseosa } },
+        });
+        await PonerEnCocinaAsync(pedido.Detalles.Single(d => d.ProductoId == e.Gaseosa).Id, EstadoCocina.Entregado);
+
+        var cancelado = (await (await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Se fueron" }))
+            .Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
+        var mesa = (await e.Mesero.GetFromJsonAsync<MesaDto>($"/api/mesas/{e.Mesa.Id}", Json.Opciones))!;
+
+        // El plato que no salió se cancela; lo ya entregado se consumió y queda como estaba.
+        Assert.Equal(EstadoCocina.Cancelado, cancelado.Detalles.Single(d => d.ProductoId == e.Plato).EstadoCocina);
+        Assert.Equal(EstadoCocina.Entregado, cancelado.Detalles.Single(d => d.ProductoId == e.Gaseosa).EstadoCocina);
+        Assert.False(mesa.Ocupada);
+        // Y la mesa se puede volver a abrir.
+        await CrearAsync(e.Mesero, new { tipo = "Salon", mesaId = e.Mesa.Id });
+    }
+
+    [Fact]
+    public async Task Cancelar_pedido_ya_cancelado_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        (await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Uno" })).EnsureSuccessStatusCode();
+
+        var resp = await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Dos" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    // ---------- CU-22: descuento · RN-67 ----------
+
+    [Fact]
+    public async Task Aplicar_descuento_200()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 10m });
+        var conDescuento = (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
+        var sinDescuento = (await (await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 0m }))
+            .Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(10m, conDescuento.Descuento);
+        Assert.Equal(25m, conDescuento.Total);
+        Assert.Equal(35m, sinDescuento.Total); // 0 quita el descuento
+    }
+
+    [Fact]
+    public async Task Mesero_no_aplica_descuentos_403()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Mesero.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 5m });
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Descuento_mayor_al_subtotal_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 35.01m });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("35.01", await DetalleDelErrorAsync(resp));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"monto\":-1}")]
+    [InlineData("{\"monto\":1.234}")]
+    public async Task Descuento_invalido_400(string json)
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Admin.PutAsync($"{Ruta}/{pedido.Id}/descuento",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    // ---------- CU-42: quitar o cancelar un plato · RN-71 ----------
+
+    [Fact]
+    public async Task Mesero_quita_plato_pendiente_200()
+    {
+        // Sin cuerpo: un plato que cocina no empezó se quita sin motivo.
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new
+        {
+            tipo = "ParaLlevar",
+            detalles = new object[] { new { productoId = e.Plato }, new { productoId = e.Gaseosa } },
+        });
+        var plato = pedido.Detalles.Single(d => d.ProductoId == e.Plato);
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{pedido.Id}/detalles/{plato.Id}/cancelar", null);
+        var actualizado = (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(EstadoCocina.Cancelado, actualizado.Detalles.Single(d => d.Id == plato.Id).EstadoCocina);
+        Assert.Equal(5m, actualizado.Total);
+    }
+
+    [Theory]
+    [InlineData(EstadoCocina.EnPreparacion)]
+    [InlineData(EstadoCocina.Listo)]
+    public async Task Mesero_no_cancela_plato_en_preparacion_403(EstadoCocina estado)
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, estado);
+
+        var resp = await CancelarPlatoAsync(e.Mesero, pedido, e.Plato, "Lo pidió por error");
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        Assert.Contains("pedidos.cancelar", await DetalleDelErrorAsync(resp));
+    }
+
+    [Fact]
+    public async Task Admin_cancela_plato_en_preparacion_con_motivo_200()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
+
+        var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, "Se acabó el pollo");
+        var plato = (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.Detalles.Single();
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(EstadoCocina.Cancelado, plato.EstadoCocina);
+        Assert.Equal("Se acabó el pollo", plato.MotivoCancelacion);
+    }
+
+    [Fact]
+    public async Task Admin_cancela_plato_en_preparacion_sin_motivo_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
+
+        var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, motivo: null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Plato_entregado_no_se_cancela_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.Entregado);
+
+        var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, "Ya se lo comió");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("entregado", await DetalleDelErrorAsync(resp));
+    }
+
+    [Fact]
+    public async Task Quitar_plato_que_deja_el_descuento_sobre_el_subtotal_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new
+        {
+            tipo = "ParaLlevar",
+            detalles = new object[] { new { productoId = e.Plato }, new { productoId = e.Gaseosa } },
+        });
+        (await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/descuento", new { monto = 20m })).EnsureSuccessStatusCode();
+
+        var resp = await CancelarPlatoAsync(e.Mesero, pedido, e.Plato, motivo: null); // quedaría 5 de subtotal con 20 de descuento
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cancelar_plato_inexistente_404()
+    {
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await e.Mesero.PostAsync($"{Ruta}/{pedido.Id}/detalles/{Guid.NewGuid()}/cancelar", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
 }

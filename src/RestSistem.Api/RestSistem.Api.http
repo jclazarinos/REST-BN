@@ -246,3 +246,34 @@ Content-Type: application/json
 {
   "detalles": [ { "productoId": "pega-aqui-id-del-producto", "cantidad": 1 } ]
 }
+
+### Pedir la cuenta: Abierto → PorCobrar (ya no admite platos). Sin platos → 422
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pedir-cuenta
+Authorization: Bearer {{token}}
+
+### Quitar un plato. Pendiente: sin motivo ({} o sin cuerpo). En cocina o listo: pedidos.cancelar y motivo
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/cancelar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "El cliente cambió de opinión"
+}
+
+### Descuento en soles (pedidos.aplicar_descuento). 0 lo quita; mayor que el subtotal → 422
+PUT {{host}}/api/pedidos/pega-aqui-id-del-pedido/descuento
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "monto": 10.00
+}
+
+### Cancelar el pedido (pedidos.cancelar). Motivo obligatorio; libera la mesa
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/cancelar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Los clientes se retiraron"
+}

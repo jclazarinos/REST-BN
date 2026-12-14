@@ -15,6 +15,10 @@ public interface IPedidoService
     Task<PedidoDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<PedidoDto> CrearAsync(CrearPedidoRequest request, CancellationToken ct);
     Task<PedidoDto> AgregarDetallesAsync(Guid id, AgregarDetallesRequest request, CancellationToken ct);
+    Task<PedidoDto> PedirCuentaAsync(Guid id, CancellationToken ct);
+    Task<PedidoDto> CancelarAsync(Guid id, CancelarPedidoRequest request, CancellationToken ct);
+    Task<PedidoDto> CancelarDetalleAsync(Guid id, Guid detalleId, CancelarDetalleRequest request, CancellationToken ct);
+    Task<PedidoDto> AplicarDescuentoAsync(Guid id, AplicarDescuentoRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -92,8 +96,7 @@ internal sealed class PedidoService(
     /// <summary>CU-18: agrega platos a un pedido que sigue Abierto (RN-29, lo exige la entidad).</summary>
     public async Task<PedidoDto> AgregarDetallesAsync(Guid id, AgregarDetallesRequest request, CancellationToken ct)
     {
-        var pedido = await Visibles().Include(p => p.Detalles).FirstOrDefaultAsync(p => p.Id == id, ct)
-            ?? throw new NoEncontradoException("Pedido", id);
+        var pedido = await CargarAsync(id, ct);
 
         var ofertas = await OfertasDisponiblesAsync(pedido.LocalId, request.Detalles, reloj.HoyEnLima(), ct);
         AgregarLineas(pedido, request.Detalles, ofertas);
@@ -102,7 +105,70 @@ internal sealed class PedidoService(
         return await ObtenerAsync(pedido.Id, ct);
     }
 
+    /// <summary>CU-20: Abierto → PorCobrar. RN-68 (con platos) lo exige la entidad.</summary>
+    public async Task<PedidoDto> PedirCuentaAsync(Guid id, CancellationToken ct)
+    {
+        var pedido = await CargarAsync(id, ct);
+        pedido.PedirCuenta();
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(pedido.Id, ct);
+    }
+
+    /// <summary>CU-21: cancela el pedido y sus platos no entregados; la mesa queda libre (RN-69, en la entidad).</summary>
+    public async Task<PedidoDto> CancelarAsync(Guid id, CancelarPedidoRequest request, CancellationToken ct)
+    {
+        var pedido = await CargarAsync(id, ct);
+        pedido.Cancelar(request.Motivo, reloj.GetUtcNow().UtcDateTime);
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(pedido.Id, ct);
+    }
+
+    /// <summary>
+    /// CU-42 y RN-71. El permiso depende del estado del plato, así que no cabe en una policy del controller:
+    /// Pendiente → basta pedidos.crear (el mesero corrige su pedido); EnPreparacion o Listo → pedidos.cancelar (403).
+    /// Lo demás (motivo si cocina ya empezó, entregado, ya cancelado, descuento) lo exige la entidad (422).
+    /// </summary>
+    public async Task<PedidoDto> CancelarDetalleAsync(Guid id, Guid detalleId, CancelarDetalleRequest request, CancellationToken ct)
+    {
+        var pedido = await CargarAsync(id, ct);
+        var detalle = pedido.Detalles.FirstOrDefault(d => d.Id == detalleId)
+            ?? throw new NoEncontradoException("Plato del pedido", detalleId);
+
+        var permisoNecesario = detalle.EstadoCocina is EstadoCocina.EnPreparacion or EstadoCocina.Listo
+            ? Permisos.PedidosCancelar
+            : Permisos.PedidosCrear;
+
+        // Quien puede cancelar platos en cocina también puede quitar uno pendiente.
+        if (!actual.TienePermiso(permisoNecesario) && !actual.TienePermiso(Permisos.PedidosCancelar))
+        {
+            throw new AccesoDenegadoException(
+                $"Para cancelar un plato {detalle.EstadoCocina} necesitas el permiso {permisoNecesario}.");
+        }
+
+        pedido.CancelarDetalle(detalleId, request.Motivo);
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(pedido.Id, ct);
+    }
+
+    /// <summary>CU-22: monto fijo en soles. RN-67 (entre 0 y el subtotal) lo exige la entidad.</summary>
+    public async Task<PedidoDto> AplicarDescuentoAsync(Guid id, AplicarDescuentoRequest request, CancellationToken ct)
+    {
+        var pedido = await CargarAsync(id, ct);
+        pedido.AplicarDescuento(request.Monto!.Value);
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(pedido.Id, ct);
+    }
+
     // ---------- Reglas que necesitan la BD o la sesión ----------
+
+    /// <summary>El pedido visible para la sesión con sus platos, para modificarlo (con tracking). Ajeno o inexistente: 404.</summary>
+    private async Task<Pedido> CargarAsync(Guid id, CancellationToken ct) =>
+        await Visibles().Include(p => p.Detalles).FirstOrDefaultAsync(p => p.Id == id, ct)
+            ?? throw new NoEncontradoException("Pedido", id);
 
     private Guid LocalDeLaSesion() =>
         actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para trabajar con sus pedidos.");

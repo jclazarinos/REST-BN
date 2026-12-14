@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Pedidos;
@@ -64,4 +65,56 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<PedidoDto> AgregarDetalles(Guid id, AgregarDetallesRequest request, CancellationToken ct) =>
         await pedidos.AgregarDetallesAsync(id, request, ct);
+
+    /// <summary>CU-20: Abierto → PorCobrar; ya no admite platos. Sin platos (o todos cancelados), o si no está Abierto: 422.</summary>
+    [HttpPost("{id:guid}/pedir-cuenta")]
+    [Authorize(Policy = Permisos.PedidosCrear)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> PedirCuenta(Guid id, CancellationToken ct) => await pedidos.PedirCuentaAsync(id, ct);
+
+    /// <summary>
+    /// CU-21: Abierto o PorCobrar → Cancelado, con motivo obligatorio (400). Cancela los platos no entregados
+    /// y libera la mesa. Si ya está Pagado o Cancelado: 422.
+    /// </summary>
+    [HttpPost("{id:guid}/cancelar")]
+    [Authorize(Policy = Permisos.PedidosCancelar)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> Cancelar(Guid id, CancelarPedidoRequest request, CancellationToken ct) =>
+        await pedidos.CancelarAsync(id, request, ct);
+
+    /// <summary>
+    /// CU-42: quita un plato. Pendiente: basta pedidos.crear y no pide motivo. EnPreparacion o Listo: exige
+    /// pedidos.cancelar (403) y motivo (422). Entregado o ya cancelado: 422. El cuerpo puede ir vacío.
+    /// El permiso depende del estado del plato, por eso lo decide el servicio y no una policy.
+    /// </summary>
+    [HttpPost("{id:guid}/detalles/{detalleId:guid}/cancelar")]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> CancelarDetalle(
+        Guid id,
+        Guid detalleId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelarDetalleRequest? request,
+        CancellationToken ct) =>
+        await pedidos.CancelarDetalleAsync(id, detalleId, request ?? new CancelarDetalleRequest(), ct);
+
+    /// <summary>CU-22: descuento en soles (0 lo quita), en Abierto o PorCobrar. Mayor que el subtotal: 422.</summary>
+    [HttpPut("{id:guid}/descuento")]
+    [Authorize(Policy = Permisos.PedidosAplicarDescuento)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> AplicarDescuento(Guid id, AplicarDescuentoRequest request, CancellationToken ct) =>
+        await pedidos.AplicarDescuentoAsync(id, request, ct);
 }
