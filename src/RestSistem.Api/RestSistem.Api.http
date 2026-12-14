@@ -163,3 +163,12 @@ Authorization: Bearer {{token}}
 ### Agrupada por categoría, con el precio de la sede y si está agotado hoy (fecha de Lima)
 GET {{host}}/api/carta
 Authorization: Bearer {{token}}
+
+### Marcar "agotado hoy" en la sede de la sesión (carta.disponibilidad). false = reponer. Mañana vuelve solo.
+PATCH {{host}}/api/carta/pega-aqui-id-del-producto/disponibilidad
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "agotado": true
+}

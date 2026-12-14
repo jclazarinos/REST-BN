@@ -162,6 +162,105 @@ public sealed class CartaTests(ApiFactory api)
         Assert.Null(Buscar((await mesero.GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!, producto.Id));
     }
 
+    // ---------- CU-13: marcar agotado ----------
+
+    private static string Disponibilidad(Guid productoId) => $"{Ruta}/{productoId}/disponibilidad";
+
+    private async Task<HttpClient> PersonalDeAsync(string rol, Guid localId) =>
+        await api.CrearClienteAutenticadoAsync(await api.CrearPersonalAsync(rol, localId), ApiFactory.PasswordPersonal);
+
+    /// <summary>Un producto publicado en un local nuevo; devuelve ambos ids.</summary>
+    private async Task<(Guid ProductoId, Guid LocalId)> ProductoPublicadoAsync(HttpClient admin)
+    {
+        var localId = await api.CrearLocalAsync();
+        var (categoriaId, _) = await CrearCategoriaAsync(admin, "Fondos", 2);
+        var producto = await CrearProductoAsync(admin, categoriaId, "Tacu tacu");
+        await PublicarAsync(admin, producto.Id, localId);
+        return (producto.Id, localId);
+    }
+
+    [Fact]
+    public async Task Cocinero_marca_agotado_y_la_carta_lo_muestra()
+    {
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, localId) = await ProductoPublicadoAsync(admin);
+        var cocinero = await PersonalDeAsync("Cocinero", localId);
+
+        var patch = await cocinero.PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = true });
+
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        Assert.True((await patch.Content.ReadFromJsonAsync<ItemCartaDto>(Json.Opciones))!.Agotado);
+        var carta = (await (await MeseroDeAsync(localId)).GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!;
+        Assert.True(Buscar(carta, productoId)!.Agotado); // el mesero lo ve agotado en su carta
+    }
+
+    [Fact]
+    public async Task Reponer_lo_deja_disponible()
+    {
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, localId) = await ProductoPublicadoAsync(admin);
+        var cocinero = await PersonalDeAsync("Cocinero", localId);
+        await cocinero.PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = true });
+
+        var patch = await cocinero.PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = false });
+
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        Assert.False((await patch.Content.ReadFromJsonAsync<ItemCartaDto>(Json.Opciones))!.Agotado);
+    }
+
+    [Fact]
+    public async Task Agotado_sin_valor_devuelve_400()
+    {
+        // Con bool (no bool?) un cuerpo vacío llegaría como false y repondría el plato sin que nadie lo pida.
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, localId) = await ProductoPublicadoAsync(admin);
+        var cocinero = await PersonalDeAsync("Cocinero", localId);
+
+        var patch = await cocinero.PatchAsJsonAsync(Disponibilidad(productoId), new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
+    }
+
+    [Fact]
+    public async Task Marcar_agotado_producto_no_publicado_en_su_local_devuelve_404()
+    {
+        // RN-61: el producto existe, pero en OTRA sede. Para este local no existe.
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, _) = await ProductoPublicadoAsync(admin);
+        var cocineroDeOtroLocal = await PersonalDeAsync("Cocinero", await api.CrearLocalAsync());
+
+        var patch = await cocineroDeOtroLocal.PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = true });
+
+        Assert.Equal(HttpStatusCode.NotFound, patch.StatusCode);
+    }
+
+    [Fact]
+    public async Task Agotado_en_una_sede_no_afecta_a_otra()
+    {
+        // RN-61: el mismo producto en dos sedes tiene "agotado" independiente.
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, miraflores) = await ProductoPublicadoAsync(admin);
+        var surco = await api.CrearLocalAsync();
+        await PublicarAsync(admin, productoId, surco);
+        await (await PersonalDeAsync("Cocinero", miraflores)).PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = true });
+
+        var cartaSurco = (await (await MeseroDeAsync(surco)).GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!;
+
+        Assert.False(Buscar(cartaSurco, productoId)!.Agotado);
+    }
+
+    [Fact]
+    public async Task Mesero_no_marca_agotado_403()
+    {
+        // RN-21: "agotado hoy" es de quien tiene carta.disponibilidad (Cocinero, Administrador de local); el Mesero no.
+        var admin = await api.CrearClienteAutenticadoAsync();
+        var (productoId, localId) = await ProductoPublicadoAsync(admin);
+
+        var patch = await (await MeseroDeAsync(localId)).PatchAsJsonAsync(Disponibilidad(productoId), new { agotado = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, patch.StatusCode);
+    }
+
     // ---------- RN-63 ----------
 
     [Fact]

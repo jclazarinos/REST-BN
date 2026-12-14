@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Common.Exceptions;
@@ -14,9 +16,20 @@ public sealed record CategoriaCartaDto(Guid Id, string Nombre, int Orden, IReadO
 /// <summary>Carta del local de la sesión. Fecha = el "hoy" (Lima) con el que se calculó qué está agotado.</summary>
 public sealed record CartaDto(Guid LocalId, DateOnly Fecha, IReadOnlyList<CategoriaCartaDto> Categorias);
 
+/// <summary>
+/// "Agotado hoy" en la sede de la sesión (CU-13). Es bool? + [Required] a propósito: con bool, un cuerpo vacío
+/// llegaría como false y repondría el plato sin que nadie lo pidiera.
+/// </summary>
+public sealed record CambiarDisponibilidadRequest
+{
+    [Required]
+    public required bool? Agotado { get; init; }
+}
+
 public interface ICartaService
 {
     Task<CartaDto> ObtenerAsync(CancellationToken ct);
+    Task<ItemCartaDto> CambiarDisponibilidadAsync(Guid productoId, CambiarDisponibilidadRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -58,5 +71,35 @@ internal sealed class CartaService(IAppDbContext db, IUsuarioActual actual, Time
             .ToList();
 
         return new CartaDto(localId, hoy, categorias);
+    }
+
+    /// <summary>
+    /// CU-13: marca o repone "agotado hoy" en la sede de la sesión. Solo toca agotado_el: precio y visibilidad
+    /// son de los dueños (RN-21). El agotado vale solo hoy en Lima; mañana vuelve solo (RN-63).
+    /// </summary>
+    public async Task<ItemCartaDto> CambiarDisponibilidadAsync(Guid productoId, CambiarDisponibilidadRequest request, CancellationToken ct)
+    {
+        var localId = actual.LocalId
+            ?? throw new AccesoDenegadoException("Elige un local para cambiar su carta.");
+
+        // RN-61: solo en el local de la sesión. Si el producto no está publicado allí, para esta sede no existe.
+        var oferta = await db.ProductoLocales
+            .Include(pl => pl.Producto)
+            .FirstOrDefaultAsync(pl => pl.ProductoId == productoId && pl.LocalId == localId, ct)
+            ?? throw new NoEncontradoException("Producto en tu local", productoId);
+
+        var hoy = reloj.HoyEnLima();
+        if (request.Agotado!.Value)
+        {
+            oferta.MarcarAgotado(hoy);
+        }
+        else
+        {
+            oferta.Reponer();
+        }
+
+        await db.SaveChangesAsync(ct);
+        var p = oferta.Producto;
+        return new ItemCartaDto(p.Id, p.Nombre, p.Descripcion, oferta.Precio, oferta.EstaAgotado(hoy), p.RequiereCocina);
     }
 }
