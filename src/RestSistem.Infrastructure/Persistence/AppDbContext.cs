@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 
+using Npgsql;
+
+using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Domain.Common;
 using RestSistem.Domain.Entities;
@@ -33,9 +36,27 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        // El Id lo genera la entidad (Guid v7 en Entidad), nunca EF ni la BD. Sin esto, EF supone que una entidad
+        // con Id ya asignado y descubierta por una navegación (un plato agregado a un pedido cargado) ya existe,
+        // y hace UPDATE en lugar de INSERT.
+        foreach (var tipo in modelBuilder.Model.GetEntityTypes().Where(t => typeof(Entidad).IsAssignableFrom(t.ClrType)))
+        {
+            modelBuilder.Entity(tipo.ClrType).Property(nameof(Entidad.Id)).ValueGeneratedNever();
+        }
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Índices únicos cuya violación significa algo para el negocio: se traducen a un 409 con un mensaje claro.
+    /// Los demás siguen llegando al manejador global como "El registro ya existe.".
+    /// </summary>
+    private static readonly Dictionary<string, string> MensajesDeIndicesUnicos = new()
+    {
+        // RN-64: dos meseros abrieron la misma mesa a la vez; el servicio no pudo verlo, la BD sí.
+        ["ux_pedidos_mesa_activa"] = "La mesa ya tiene un pedido abierto.",
+    };
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var ahora = reloj.GetUtcNow().UtcDateTime;
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
@@ -51,6 +72,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             }
         }
 
-        return base.SaveChangesAsync(cancellationToken);
+        try
+        {
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } indice,
+        } && MensajesDeIndicesUnicos.TryGetValue(indice, out var mensaje))
+        {
+            throw new ConflictoException(mensaje);
+        }
     }
 }

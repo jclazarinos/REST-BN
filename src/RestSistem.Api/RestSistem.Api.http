@@ -204,3 +204,41 @@ Content-Type: application/json
   "zona": "Terraza",
   "activa": true
 }
+
+### ---------- Pedidos del local de la sesión ----------
+### Abrir mesa con platos (pedidos.crear). Precio = el de la sede. Mesa ocupada → 409; producto agotado hoy → 422
+POST {{host}}/api/pedidos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Salon",
+  "mesaId": "pega-aqui-id-de-la-mesa",
+  "observaciones": "Cumpleaños",
+  "detalles": [
+    { "productoId": "pega-aqui-id-del-producto", "cantidad": 2, "nota": "sin ají" }
+  ]
+}
+
+### Para llevar (sin mesa). Delivery no se crea aquí (422)
+POST {{host}}/api/pedidos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "ParaLlevar",
+  "detalles": [ { "productoId": "pega-aqui-id-del-producto" } ]
+}
+
+### Ver un pedido con platos y total (sin pedidos.ver_todos, solo los propios)
+GET {{host}}/api/pedidos/pega-aqui-id-del-pedido
+Authorization: Bearer {{token}}
+
+### Agregar platos mientras siga Abierto
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "detalles": [ { "productoId": "pega-aqui-id-del-producto", "cantidad": 1 } ]
+}

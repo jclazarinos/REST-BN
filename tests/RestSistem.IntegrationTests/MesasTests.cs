@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 
 using Microsoft.EntityFrameworkCore;
 
+using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Mesas;
 using RestSistem.Domain.Entities;
@@ -226,10 +227,11 @@ public sealed class MesasTests(ApiFactory api)
     public async Task La_BD_rechaza_un_segundo_pedido_activo_en_la_misma_mesa()
     {
         // RN-64 a nivel de BD: el índice único parcial es lo que de verdad protege ante dos meseros simultáneos.
+        // AppDbContext reconoce ese índice y lo traduce a un 409 con mensaje claro.
         var localId = await api.CrearLocalAsync();
         var mesa = await CrearMesaAsync(await AdminDeAsync(localId), 1);
 
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => api.ConDbAsync(async db =>
+        var ex = await Assert.ThrowsAsync<ConflictoException>(() => api.ConDbAsync(async db =>
         {
             var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
             var hoy = TimeProvider.System.HoyEnLima();
@@ -239,7 +241,7 @@ public sealed class MesasTests(ApiFactory api)
             return await db.SaveChangesAsync();
         }));
 
-        Assert.Contains("ux_pedidos_mesa_activa", ex.InnerException?.Message);
+        Assert.Equal("La mesa ya tiene un pedido abierto.", ex.Message);
     }
 
     /// <summary>Un producto cualquiera (la FK lo exige); si la BD compartida aún no tiene ninguno, lo crea.</summary>

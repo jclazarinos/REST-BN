@@ -25,7 +25,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Categoria", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -92,7 +91,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Local", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -151,7 +149,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Mesa", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -200,7 +197,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -297,7 +293,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.PedidoDetalle", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -364,7 +359,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Permiso", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -407,7 +401,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -503,7 +496,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -556,7 +548,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Rol", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -623,7 +614,6 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Usuario", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 

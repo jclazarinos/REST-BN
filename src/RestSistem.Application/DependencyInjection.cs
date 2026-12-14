@@ -5,6 +5,7 @@ using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
+using RestSistem.Application.Pedidos;
 using RestSistem.Application.Productos;
 using RestSistem.Application.Roles;
 using RestSistem.Application.Usuarios;
@@ -31,6 +32,7 @@ public static class DependencyInjection
 
         // Salón y pedidos
         services.AddScoped<IMesaService, MesaService>();
+        services.AddScoped<IPedidoService, PedidoService>();
 
         return services;
     }

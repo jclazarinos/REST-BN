@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
+        services.AddScoped<INumeradorPedidos, NumeradorPedidos>();
 
         // --- Seguridad ---
         services.AddOptions<JwtOptions>()
