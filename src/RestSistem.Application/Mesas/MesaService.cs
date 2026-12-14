@@ -15,7 +15,7 @@ public interface IMesaService
 }
 
 /// <summary>
-/// Mesas del local de la sesión (CU-15, CU-16). Todo se filtra por ese local (RN-32): una mesa de otra sede
+/// Mesas del local de la sesión (CU-15, CU-16). Todo se filtra por ese local (RN-23): una mesa de otra sede
 /// responde 404, como si no existiera. No hay borrado: una mesa con historia se desactiva.
 /// </summary>
 internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMesaService
@@ -64,7 +64,7 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMe
 
     private async Task AplicarAsync(Mesa mesa, GuardarMesaRequest request, CancellationToken ct)
     {
-        // RN-23: el número es único dentro del local (otro local puede repetirlo). El índice único lo garantiza;
+        // RN-26: el número es único dentro del local (otro local puede repetirlo). El índice único lo garantiza;
         // esta consulta solo da un mensaje claro en el caso normal.
         if (await db.Mesas.AnyAsync(m => m.LocalId == mesa.LocalId && m.Numero == request.Numero && m.Id != mesa.Id, ct))
         {

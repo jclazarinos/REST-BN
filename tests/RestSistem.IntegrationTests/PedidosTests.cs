@@ -15,7 +15,7 @@ using RestSistem.IntegrationTests.Infraestructura;
 namespace RestSistem.IntegrationTests;
 
 /// <summary>
-/// CU-17 Tomar pedido · CU-18 Agregar platos · RN-26/27/28/29 · RN-64 (una mesa, un pedido) · RN-65 (mesa válida)
+/// CU-17 Tomar pedido · CU-18 Agregar platos · RN-24/27/28/29 · RN-64 (una mesa, un pedido) · RN-65 (mesa válida)
 /// · RN-66 (sin cocina nace Listo) · RN-70 (número por local y día) · RN-72 (delivery aparte)
 /// · CU-19 Ver pedidos · RN-23 (solo el local de la sesión) · RN-31 (total calculado) · RN-32 (sin ver_todos, solo los propios).
 /// Cada test usa un local NUEVO: su numeración del día empieza en #1 y su carta solo tiene lo que el test publica.
@@ -185,7 +185,7 @@ public sealed class PedidosTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 
-    // ---------- RN-26, RN-65, RN-64: la mesa ----------
+    // ---------- RN-27, RN-65, RN-64: la mesa ----------
 
     [Fact]
     public async Task Salon_sin_mesa_422()
@@ -252,7 +252,7 @@ public sealed class PedidosTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
     }
 
-    // ---------- RN-27: solo lo que está en la carta de hoy ----------
+    // ---------- RN-24: solo lo que está en la carta de hoy ----------
 
     [Fact]
     public async Task Producto_agotado_hoy_422()
@@ -427,7 +427,7 @@ public sealed class PedidosTests(ApiFactory api)
     [Fact]
     public async Task Mesero_no_agrega_a_pedido_ajeno_404()
     {
-        // RN-30: sin pedidos.ver_todos, el pedido de otro mesero "no existe" para él.
+        // RN-32: sin pedidos.ver_todos, el pedido de otro mesero "no existe" para él.
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
         var otroMesero = await PersonalDeAsync("Mesero", e.LocalId);

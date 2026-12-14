@@ -132,7 +132,7 @@ internal sealed class PedidoService(
         return pedidos;
     }
 
-    /// <summary>RN-26 (salón con mesa), RN-65 (del local y activa) y RN-64 (libre).</summary>
+    /// <summary>RN-27 (salón con mesa), RN-65 (del local y activa) y RN-64 (libre).</summary>
     private async Task ValidarMesaAsync(Guid localId, Guid? mesaId, CancellationToken ct)
     {
         if (mesaId is null)
@@ -166,7 +166,7 @@ internal sealed class PedidoService(
     private sealed record Oferta(Guid ProductoId, decimal Precio, bool RequiereCocina);
 
     /// <summary>
-    /// RN-27: cada producto pedido debe estar en la carta de HOY de esta sede: publicado y visible, producto y categoría
+    /// RN-24: cada producto pedido debe estar en la carta de HOY de esta sede: publicado y visible, producto y categoría
     /// activos, y no agotado hoy. Es la misma regla que GET /api/carta. Si alguno falla, se rechaza todo y se nombran.
     /// </summary>
     private async Task<Dictionary<Guid, Oferta>> OfertasDisponiblesAsync(

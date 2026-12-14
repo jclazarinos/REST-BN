@@ -13,7 +13,7 @@ public class Mesa : Entidad
     public Guid LocalId { get; set; }
     public Local Local { get; set; } = null!;
 
-    /// <summary>Único dentro del local (RN-23); otro local puede repetirlo.</summary>
+    /// <summary>Único dentro del local (RN-26); otro local puede repetirlo.</summary>
     public int Numero { get; set; }
 
     public int Capacidad { get; set; }

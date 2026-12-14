@@ -23,7 +23,7 @@ public class Pedido : Entidad
 
     /// <summary>
     /// Abre un pedido. El número (RN-70) lo da el contador del local y día antes de llamar aquí.
-    /// RN-26: Salon exige mesa; los demás tipos no llevan.
+    /// RN-27: Salon exige mesa; los demás tipos no llevan.
     /// </summary>
     public static Pedido Abrir(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId, string? observaciones)
     {
@@ -62,7 +62,7 @@ public class Pedido : Entidad
     public Guid? MesaId { get; private set; }
     public Mesa? Mesa { get; private set; }
 
-    /// <summary>Quien lo abrió. Sin pedidos.ver_todos, cada uno ve solo los suyos (RN-30).</summary>
+    /// <summary>Quien lo abrió. Sin pedidos.ver_todos, cada uno ve solo los suyos (RN-32).</summary>
     public Guid MeseroId { get; private set; }
     public Usuario Mesero { get; private set; } = null!;
 
@@ -105,7 +105,7 @@ public class Pedido : Entidad
         return detalle;
     }
 
-    /// <summary>RN-24 y RN-68: Abierto → PorCobrar, y solo si hay algo que cobrar.</summary>
+    /// <summary>RN-29 y RN-68: Abierto → PorCobrar, y solo si hay algo que cobrar.</summary>
     public void PedirCuenta()
     {
         if (Estado != EstadoPedido.Abierto)
@@ -123,7 +123,7 @@ public class Pedido : Entidad
 
     /// <summary>
     /// RN-69: cancela el pedido y sus platos aún no entregados; la mesa queda libre porque ya no está activo.
-    /// RN-24: el motivo es obligatorio.
+    /// RN-30: el motivo es obligatorio.
     /// </summary>
     public void Cancelar(string motivo, DateTime ahora)
     {

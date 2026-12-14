@@ -4,7 +4,7 @@ using RestSistem.Domain.Entities;
 namespace RestSistem.UnitTests.Dominio;
 
 /// <summary>
-/// El ciclo del pedido sin BD: RN-26 (salón con mesa), RN-29 (solo Abierto), RN-31 (total), RN-66 (sin cocina nace Listo),
+/// El ciclo del pedido sin BD: RN-27 (salón con mesa), RN-29 (solo Abierto), RN-31 (total), RN-66 (sin cocina nace Listo),
 /// RN-67 (tope del descuento), RN-68 (cuenta con platos), RN-69 (cancelar), RN-71 (estado del plato).
 /// </summary>
 public sealed class PedidoTests

@@ -12,7 +12,7 @@ using RestSistem.IntegrationTests.Infraestructura;
 namespace RestSistem.IntegrationTests;
 
 /// <summary>
-/// CU-15 Gestionar mesas · CU-16 Ver el salón · RN-23 (número único por local) · RN-25 (ocupada derivada) · RN-32 (por local).
+/// CU-15 Gestionar mesas · CU-16 Ver el salón · RN-26 (número único por local) · RN-25 (ocupada derivada) · RN-23 (por local).
 /// Cada test usa un local NUEVO: así sabe exactamente qué mesas hay en él.
 /// </summary>
 [Collection(ApiCollection.Nombre)]
@@ -120,7 +120,7 @@ public sealed class MesasTests(ApiFactory api)
         Assert.Equal([1, 2], (await ListarAsync(admin, incluirInactivas: true)).Select(m => m.Numero));
     }
 
-    // ---------- RN-23: número único por local ----------
+    // ---------- RN-26: número único por local ----------
 
     [Fact]
     public async Task Numero_repetido_en_el_local_409()
@@ -140,7 +140,7 @@ public sealed class MesasTests(ApiFactory api)
         await CrearMesaAsync(await AdminDeAsync(await api.CrearLocalAsync()), 1); // assert de 201 dentro del helper
     }
 
-    // ---------- CU-16 y RN-32: el salón de MI local ----------
+    // ---------- CU-16 y RN-23: el salón de MI local ----------
 
     [Fact]
     public async Task Mesero_ve_el_salon_ordenado_por_numero()

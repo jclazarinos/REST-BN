@@ -13,7 +13,7 @@ internal sealed class MesaConfiguration : IEntityTypeConfiguration<Mesa>
 
         builder.Property(m => m.Zona).HasMaxLength(Mesa.ZonaMaxLength);
 
-        // RN-23: único dentro del local. El índice empieza por local_id, así que también sirve para listar las mesas de una sede.
+        // RN-26: único dentro del local. El índice empieza por local_id, así que también sirve para listar las mesas de una sede.
         builder.HasIndex(m => new { m.LocalId, m.Numero }).IsUnique();
 
         // Restrict: un local con mesas no se borra (además, los locales solo se desactivan).
@@ -30,7 +30,7 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
     {
         builder.ToTable("pedidos", t =>
         {
-            // RN-26: la BD también lo exige, por si algún día se inserta sin pasar por Pedido.Abrir.
+            // RN-27: la BD también lo exige, por si algún día se inserta sin pasar por Pedido.Abrir.
             t.HasCheckConstraint("ck_pedidos_salon_con_mesa", "tipo <> 'Salon' OR mesa_id IS NOT NULL");
             t.HasCheckConstraint("ck_pedidos_motivo_cancelacion", "estado <> 'Cancelado' OR motivo_cancelacion IS NOT NULL");
             t.HasCheckConstraint("ck_pedidos_descuento", "descuento >= 0");
@@ -50,7 +50,7 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
         // cuando dos meseros abren la misma mesa en el mismo instante. Es parcial: los pedidos pagados o cancelados no cuentan.
         builder.HasIndex(p => p.MesaId).IsUnique().HasFilter(FiltroActivo).HasDatabaseName("ux_pedidos_mesa_activa");
 
-        // Sin pedidos.ver_todos se listan "mis pedidos" (RN-30).
+        // Sin pedidos.ver_todos se listan "mis pedidos" (RN-32).
         builder.HasIndex(p => p.MeseroId);
 
         builder.HasOne(p => p.Local).WithMany().HasForeignKey(p => p.LocalId).OnDelete(DeleteBehavior.Restrict);
