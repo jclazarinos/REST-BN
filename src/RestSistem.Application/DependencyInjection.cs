@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 
 using RestSistem.Application.Auth;
+using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Productos;
@@ -25,6 +26,7 @@ public static class DependencyInjection
         // Carta
         services.AddScoped<ICategoriaService, CategoriaService>();
         services.AddScoped<IProductoService, ProductoService>();
+        services.AddScoped<ICartaService, CartaService>();
 
         return services;
     }

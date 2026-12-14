@@ -158,3 +158,8 @@ Content-Type: application/json
 ### Retirar el producto de esa sede (el catálogo maestro no cambia)
 DELETE {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
 Authorization: Bearer {{token}}
+
+### ---------- Carta de la sede (cualquier personal con local elegido) ----------
+### Agrupada por categoría, con el precio de la sede y si está agotado hoy (fecha de Lima)
+GET {{host}}/api/carta
+Authorization: Bearer {{token}}
