@@ -111,6 +111,17 @@ public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
         CancellationToken ct) =>
         await pedidos.CancelarDetalleAsync(id, detalleId, request ?? new CancelarDetalleRequest(), ct);
 
+    /// <summary>CU-43: el mesero entrega un plato Listo (lo ve en el pase, GET /api/cocina/platos?estado=Listo). Si no está Listo: 422.</summary>
+    [HttpPost("{id:guid}/detalles/{detalleId:guid}/entregar")]
+    [Authorize(Policy = Permisos.PedidosCrear)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> EntregarPlato(Guid id, Guid detalleId, CancellationToken ct) =>
+        await pedidos.EntregarPlatoAsync(id, detalleId, ct);
+
     /// <summary>CU-22: descuento en soles (0 lo quita), en Abierto o PorCobrar. Mayor que el subtotal: 422.</summary>
     [HttpPut("{id:guid}/descuento")]
     [Authorize(Policy = Permisos.PedidosAplicarDescuento)]

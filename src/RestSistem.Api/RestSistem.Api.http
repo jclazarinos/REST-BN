@@ -277,3 +277,25 @@ Content-Type: application/json
 {
   "motivo": "Los clientes se retiraron"
 }
+
+### Entregar un plato Listo (pedidos.crear). Si no está Listo → 422
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/entregar
+Authorization: Bearer {{token}}
+
+### ---------- Cocina del local de la sesión ----------
+### La cola: Pendiente y EnPreparacion, por orden de llegada (cocina.ver)
+GET {{host}}/api/cocina/platos
+Authorization: Bearer {{token}}
+
+### El pase: lo que está Listo para llevar (el Mesero también tiene cocina.ver)
+GET {{host}}/api/cocina/platos?estado=Listo
+Authorization: Bearer {{token}}
+
+### Empezar o terminar un plato (cocina.actualizar): EnPreparacion o Listo. Solo hacia adelante → si no, 422
+PUT {{host}}/api/cocina/platos/pega-aqui-id-del-plato/estado
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "estado": "EnPreparacion"
+}

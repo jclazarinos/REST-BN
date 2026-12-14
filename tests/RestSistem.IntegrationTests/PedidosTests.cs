@@ -81,11 +81,32 @@ public sealed class PedidosTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsync($"{Ruta}/{pedidoId}/pedir-cuenta", null)).StatusCode);
 
     /// <summary>
-    /// Hasta que existan los endpoints de cocina, el plato se mueve en la cola con un UPDATE directo
-    /// (la entidad no expone esas transiciones todavía).
+    /// Lleva un plato al estado pedido por los caminos reales: la cocina lo avanza (CU-24) y el administrador lo
+    /// entrega (CU-43). Lo que nace Listo (una gaseosa) no pasa por la cocina.
     /// </summary>
-    private Task PonerEnCocinaAsync(Guid detalleId, EstadoCocina estado) => api.ConDbAsync(db =>
-        db.Database.ExecuteSqlAsync($"UPDATE pedido_detalles SET estado_cocina = {estado.ToString()} WHERE id = {detalleId}"));
+    private async Task PonerEnCocinaAsync(Escenario e, PedidoDto pedido, Guid detalleId, EstadoCocina estado)
+    {
+        var cocinero = await PersonalDeAsync("Cocinero", e.LocalId);
+        async Task MarcarAsync(EstadoCocina destino) =>
+            (await cocinero.PutAsJsonAsync($"/api/cocina/platos/{detalleId}/estado", new { estado = destino.ToString() }))
+                .EnsureSuccessStatusCode();
+
+        if (estado == EstadoCocina.EnPreparacion)
+        {
+            await MarcarAsync(EstadoCocina.EnPreparacion);
+            return;
+        }
+
+        if (pedido.Detalles.Single(d => d.Id == detalleId).EstadoCocina != EstadoCocina.Listo)
+        {
+            await MarcarAsync(EstadoCocina.Listo);
+        }
+
+        if (estado == EstadoCocina.Entregado)
+        {
+            (await e.Admin.PostAsync($"{Ruta}/{pedido.Id}/detalles/{detalleId}/entregar", null)).EnsureSuccessStatusCode();
+        }
+    }
 
     private static Task<HttpResponseMessage> CancelarPlatoAsync(HttpClient cliente, PedidoDto pedido, Guid productoId, string? motivo) =>
         cliente.PostAsJsonAsync($"{Ruta}/{pedido.Id}/detalles/{pedido.Detalles.Single(d => d.ProductoId == productoId).Id}/cancelar",
@@ -701,7 +722,7 @@ public sealed class PedidosTests(ApiFactory api)
             mesaId = e.Mesa.Id,
             detalles = new object[] { new { productoId = e.Plato }, new { productoId = e.Gaseosa } },
         });
-        await PonerEnCocinaAsync(pedido.Detalles.Single(d => d.ProductoId == e.Gaseosa).Id, EstadoCocina.Entregado);
+        await PonerEnCocinaAsync(e, pedido, pedido.Detalles.Single(d => d.ProductoId == e.Gaseosa).Id, EstadoCocina.Entregado);
 
         var cancelado = (await (await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/cancelar", new { motivo = "Se fueron" }))
             .Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
@@ -813,7 +834,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
-        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, estado);
+        await PonerEnCocinaAsync(e, pedido, pedido.Detalles.Single().Id, estado);
 
         var resp = await CancelarPlatoAsync(e.Mesero, pedido, e.Plato, "Lo pidió por error");
 
@@ -826,7 +847,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
-        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
+        await PonerEnCocinaAsync(e, pedido, pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
 
         var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, "Se acabó el pollo");
         var plato = (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.Detalles.Single();
@@ -841,7 +862,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
-        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
+        await PonerEnCocinaAsync(e, pedido, pedido.Detalles.Single().Id, EstadoCocina.EnPreparacion);
 
         var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, motivo: null);
 
@@ -853,7 +874,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
-        await PonerEnCocinaAsync(pedido.Detalles.Single().Id, EstadoCocina.Entregado);
+        await PonerEnCocinaAsync(e, pedido, pedido.Detalles.Single().Id, EstadoCocina.Entregado);
 
         var resp = await CancelarPlatoAsync(e.Admin, pedido, e.Plato, "Ya se lo comió");
 

@@ -19,6 +19,7 @@ public interface IPedidoService
     Task<PedidoDto> CancelarAsync(Guid id, CancelarPedidoRequest request, CancellationToken ct);
     Task<PedidoDto> CancelarDetalleAsync(Guid id, Guid detalleId, CancelarDetalleRequest request, CancellationToken ct);
     Task<PedidoDto> AplicarDescuentoAsync(Guid id, AplicarDescuentoRequest request, CancellationToken ct);
+    Task<PedidoDto> EntregarPlatoAsync(Guid id, Guid detalleId, CancellationToken ct);
 }
 
 /// <summary>
@@ -158,6 +159,21 @@ internal sealed class PedidoService(
     {
         var pedido = await CargarAsync(id, ct);
         pedido.AplicarDescuento(request.Monto!.Value);
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(pedido.Id, ct);
+    }
+
+    /// <summary>CU-43 y RN-33: el mesero entrega un plato Listo de un pedido que puede ver (RN-32).</summary>
+    public async Task<PedidoDto> EntregarPlatoAsync(Guid id, Guid detalleId, CancellationToken ct)
+    {
+        var pedido = await CargarAsync(id, ct);
+        if (pedido.Detalles.All(d => d.Id != detalleId))
+        {
+            throw new NoEncontradoException("Plato del pedido", detalleId);
+        }
+
+        pedido.EntregarPlato(detalleId, reloj.GetUtcNow().UtcDateTime);
 
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(pedido.Id, ct);

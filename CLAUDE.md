@@ -45,6 +45,7 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 - **BD:** nombres en snake_case (automático). Los enums se guardan como texto (`HasConversion<string>()`). Cada entidad nueva lleva su `IEntityTypeConfiguration` y su `DbSet` en `IAppDbContext` **y** en `AppDbContext`.
 - **Migraciones:** nunca editar ni borrar una migración ya aplicada o commiteada; para corregir, crea una nueva. Revisa siempre el archivo generado antes de aplicarlo.
 - **Seguridad, por PERMISOS (nunca por roles):** `[Authorize]` por defecto en los controllers, y `[Authorize(Policy = Permisos.X)]` en cada acción que lo requiera, con las constantes de `Domain/Seguridad/Permisos.cs`. **Nunca** `[Authorize(Roles = …)]`: los roles son datos que los dueños editan. ¿Falta un permiso? Agrega la constante **y** su entrada en `Permisos.Catalogo` (un test lo exige); se siembra al arrancar. El JWT lleva `local` (local de la sesión), `perm` (permisos del rol en ese local) y `sa` (super admin, pasa todo). El local de la sesión se lee con `User.LocalId()`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
+- **Agregado `Pedido`:** sus platos solo cambian a través de `Pedido` (cargado con `Include(p => p.Detalles)`). La concurrencia es optimista sobre la raíz (RN-73: `xmin`, y `AppDbContext` marca el pedido si cambia un plato); un choque responde 409. Modificar un `PedidoDetalle` sin su pedido cargado lanza `InvalidOperationException`.
 - **Tests con personal:** `api.CrearClientePersonalAsync("Mesero")` da un cliente autenticado con ese rol base en el local principal; `CrearPersonalAsync(rol, locales…)` y `CrearLocalAsync()` sirven para escenarios con varios locales.
 - **Versiones NuGet** solo en `Directory.Packages.props` (línea 10.0.x; EF/ASP.NET 11 requieren net11.0). En los `.csproj` no se pone `Version`.
 - **Tests:** cada endpoint nuevo lleva tests de integración que cubran el camino feliz, 400, 401/403, 404 y 409 cuando apliquen. Usa `Json.Unico("prefijo")` para datos únicos, porque la BD se comparte entre tests.
@@ -72,6 +73,7 @@ Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligat
 ## Dominio (roles)
 
 `Admin` (todo), `Mesero` (mesas y pedidos), `Cocinero` (cola de cocina), `Cajero` (cobros y cierre de caja).
-Hechos: Acceso (locales, roles, permisos, personal) y Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy).
-Pendientes, en este orden: Mesas → Pedidos (+ detalle) y Cocina → Delivery → Caja (turnos, cuentas, pagos) → Comprobantes → DNI/RUC.
+Hechos: Acceso (locales, roles, permisos, personal), Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy),
+Salón y pedidos (mesas, tomar pedido, platos, ver, pedir cuenta, cancelar, descuento, concurrencia) y Cocina (cola, pase, avanzar y entregar platos).
+Pendientes, en este orden: Delivery → Caja (turnos, cuentas, pagos; pone el pedido en `Pagado`) → Comprobantes → DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

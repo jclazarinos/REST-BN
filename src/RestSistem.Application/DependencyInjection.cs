@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using RestSistem.Application.Auth;
 using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
+using RestSistem.Application.Cocina;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
@@ -33,6 +34,9 @@ public static class DependencyInjection
         // Salón y pedidos
         services.AddScoped<IMesaService, MesaService>();
         services.AddScoped<IPedidoService, PedidoService>();
+
+        // Cocina
+        services.AddScoped<ICocinaService, CocinaService>();
 
         return services;
     }
