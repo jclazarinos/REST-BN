@@ -6,6 +6,8 @@
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Las PackageVersion de aquí también fijan dependencias TRANSITIVAS (ver "Parches de seguridad"). -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
     <!-- Datos -->
@@ -26,5 +28,11 @@
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!--
+      Parches de seguridad de dependencias transitivas (nadie las referencia directamente).
+      Microsoft.Bcl.Cryptography llega por JwtBearer → Microsoft.IdentityModel.Tokens 8.19.2, que pide 10.0.2:
+      vulnerable (NU1903, GHSA-jhxf-6qff-p2jg). Quitar esta línea cuando IdentityModel.Tokens ya pida una versión parcheada.
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 </Project>
