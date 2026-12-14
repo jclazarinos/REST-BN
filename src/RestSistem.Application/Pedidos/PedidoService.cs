@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
+using RestSistem.Application.Common.Models;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Domain.Entities;
 using RestSistem.Domain.Seguridad;
@@ -10,6 +11,7 @@ namespace RestSistem.Application.Pedidos;
 
 public interface IPedidoService
 {
+    Task<ResultadoPaginado<PedidoResumenDto>> ListarAsync(ListarPedidosQuery query, CancellationToken ct);
     Task<PedidoDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<PedidoDto> CrearAsync(CrearPedidoRequest request, CancellationToken ct);
     Task<PedidoDto> AgregarDetallesAsync(Guid id, AgregarDetallesRequest request, CancellationToken ct);
@@ -26,6 +28,33 @@ internal sealed class PedidoService(
     INumeradorPedidos numerador,
     TimeProvider reloj) : IPedidoService
 {
+    /// <summary>
+    /// CU-19: pedidos visibles para la sesión (su local; sin ver_todos, solo los propios), del más reciente al más antiguo.
+    /// Filtra, ordena, cuenta y pagina en la BD.
+    /// </summary>
+    public async Task<ResultadoPaginado<PedidoResumenDto>> ListarAsync(ListarPedidosQuery query, CancellationToken ct)
+    {
+        var pedidos = Visibles();
+
+        if (query.Estado is { } estado)
+        {
+            pedidos = pedidos.Where(p => p.Estado == estado);
+        }
+
+        if (query.MesaId is { } mesaId)
+        {
+            pedidos = pedidos.Where(p => p.MesaId == mesaId);
+        }
+
+        if (query.Fecha is { } fecha)
+        {
+            pedidos = pedidos.Where(p => p.Fecha == fecha);
+        }
+
+        return await Resumir(pedidos.OrderByDescending(p => p.Fecha).ThenByDescending(p => p.Numero))
+            .PaginarAsync(query, ct);
+    }
+
     public async Task<PedidoDto> ObtenerAsync(Guid id, CancellationToken ct) =>
         await Proyectar(Visibles().Where(p => p.Id == id)).FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Pedido", id);
@@ -79,7 +108,7 @@ internal sealed class PedidoService(
         actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para trabajar con sus pedidos.");
 
     /// <summary>
-    /// RN-32 (solo el local de la sesión) y RN-30 (sin pedidos.ver_todos, solo los propios). Lo ajeno responde 404:
+    /// RN-23 (solo el local de la sesión) y RN-32 (sin pedidos.ver_todos, solo los propios). Lo ajeno responde 404:
     /// ni siquiera se confirma que exista.
     /// </summary>
     private IQueryable<Pedido> Visibles()
@@ -211,4 +240,22 @@ internal sealed class PedidoService(
                 .Select(d => new PedidoDetalleDto(d.Id, d.ProductoId, d.Producto.Nombre, d.Cantidad, d.PrecioUnitario,
                     d.Cantidad * d.PrecioUnitario, d.Nota, d.EstadoCocina, d.MotivoCancelacion))
                 .ToList()));
+
+    /// <summary>Fila del listado: sin los platos, pero con el mismo subtotal y total que Proyectar (RN-31).</summary>
+    private static IQueryable<PedidoResumenDto> Resumir(IQueryable<Pedido> pedidos) =>
+        pedidos.AsNoTracking().Select(p => new PedidoResumenDto(
+            p.Id,
+            p.Fecha,
+            p.Numero,
+            p.Tipo,
+            p.Estado,
+            p.MesaId,
+            p.Mesa != null ? p.Mesa.Numero : null,
+            p.MeseroId,
+            p.Mesero.Nombre,
+            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad),
+            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario),
+            p.Descuento,
+            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
+            p.CreadoEn));
 }

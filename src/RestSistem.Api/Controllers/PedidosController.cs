@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
+using RestSistem.Application.Common.Models;
 using RestSistem.Application.Pedidos;
 using RestSistem.Domain.Seguridad;
 
@@ -16,6 +17,18 @@ namespace RestSistem.Api.Controllers;
 [Produces("application/json")]
 public sealed class PedidosController(IPedidoService pedidos) : ControllerBase
 {
+    /// <summary>
+    /// CU-19: pedidos del local, del más reciente al más antiguo, sin sus platos (el detalle es GET {id}).
+    /// Filtros opcionales: estado, mesaId y fecha (de Lima; si no se manda, no se asume hoy).
+    /// Sin pedidos.ver_todos, solo los propios. Sin pedidos.crear ni pedidos.ver_todos: 403.
+    /// </summary>
+    [HttpGet]
+    [ProducesResponseType<ResultadoPaginado<PedidoResumenDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ResultadoPaginado<PedidoResumenDto>> Listar([FromQuery] ListarPedidosQuery query, CancellationToken ct) =>
+        await pedidos.ListarAsync(query, ct);
+
     /// <summary>El pedido con sus platos, subtotal, descuento y total.</summary>
     [HttpGet("{id:guid}", Name = nameof(ObtenerPedido))]
     [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]

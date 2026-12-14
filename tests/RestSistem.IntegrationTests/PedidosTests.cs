@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Categorias;
+using RestSistem.Application.Common.Models;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
@@ -15,7 +16,8 @@ namespace RestSistem.IntegrationTests;
 
 /// <summary>
 /// CU-17 Tomar pedido · CU-18 Agregar platos · RN-26/27/28/29 · RN-64 (una mesa, un pedido) · RN-65 (mesa válida)
-/// · RN-66 (sin cocina nace Listo) · RN-70 (número por local y día) · RN-72 (delivery aparte).
+/// · RN-66 (sin cocina nace Listo) · RN-70 (número por local y día) · RN-72 (delivery aparte)
+/// · CU-19 Ver pedidos · RN-23 (solo el local de la sesión) · RN-31 (total calculado) · RN-32 (sin ver_todos, solo los propios).
 /// Cada test usa un local NUEVO: su numeración del día empieza en #1 y su carta solo tiene lo que el test publica.
 /// </summary>
 [Collection(ApiCollection.Nombre)]
@@ -66,6 +68,21 @@ public sealed class PedidosTests(ApiFactory api)
 
     private static Task<PedidoDto> ParaLlevarAsync(HttpClient cliente, Guid productoId) =>
         CrearAsync(cliente, new { tipo = "ParaLlevar", detalles = new[] { new { productoId } } });
+
+    private static async Task<ResultadoPaginado<PedidoResumenDto>> ListarAsync(HttpClient cliente, string filtros = "")
+    {
+        var resp = await cliente.GetAsync($"{Ruta}{filtros}");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        return (await resp.Content.ReadFromJsonAsync<ResultadoPaginado<PedidoResumenDto>>(Json.Opciones))!;
+    }
+
+    /// <summary>Hasta que exista POST …/pedir-cuenta (bloque D): cambia el estado en la BD con la regla del dominio.</summary>
+    private Task PedirCuentaEnBdAsync(Guid pedidoId) => api.ConDbAsync(async db =>
+    {
+        var p = await db.Pedidos.Include(x => x.Detalles).SingleAsync(x => x.Id == pedidoId);
+        p.PedirCuenta();
+        return await db.SaveChangesAsync();
+    });
 
     private static async Task<string> DetalleDelErrorAsync(HttpResponseMessage resp) => await resp.Content.ReadAsStringAsync();
 
@@ -418,5 +435,173 @@ public sealed class PedidosTests(ApiFactory api)
         var resp = await otroMesero.PostAsJsonAsync($"{Ruta}/{pedido.Id}/detalles", new { detalles = new[] { new { productoId = e.Gaseosa } } });
 
         Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+    }
+
+    // ---------- CU-19: ver pedidos (bloque C) ----------
+
+    [Fact]
+    public async Task Listar_filtra_por_estado_y_pagina()
+    {
+        var e = await PrepararAsync();
+        var p1 = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var p2 = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var p3 = await ParaLlevarAsync(e.Mesero, e.Gaseosa);
+        await PedirCuentaEnBdAsync(p2.Id);
+
+        var pagina1 = await ListarAsync(e.Mesero, "?estado=Abierto&tamano=1");
+        var pagina2 = await ListarAsync(e.Mesero, "?estado=Abierto&tamano=1&pagina=2");
+        var porCobrar = await ListarAsync(e.Mesero, "?estado=PorCobrar");
+
+        // Del más reciente al más antiguo; el PorCobrar no aparece entre los Abiertos.
+        Assert.Equal(2, pagina1.Total);
+        Assert.Equal(2, pagina1.TotalPaginas);
+        Assert.Equal(p3.Id, Assert.Single(pagina1.Items).Id);
+        Assert.Equal(p1.Id, Assert.Single(pagina2.Items).Id);
+        Assert.Equal(p2.Id, Assert.Single(porCobrar.Items).Id);
+    }
+
+    [Fact]
+    public async Task Listar_filtra_por_mesa_y_fecha()
+    {
+        var e = await PrepararAsync();
+        var enMesa = await CrearAsync(e.Mesero, new { tipo = "Salon", mesaId = e.Mesa.Id, detalles = new[] { new { productoId = e.Plato, cantidad = 2 } } });
+        await ParaLlevarAsync(e.Mesero, e.Gaseosa);
+        var hoy = TimeProvider.System.HoyEnLima();
+
+        var deLaMesa = await ListarAsync(e.Mesero, $"?mesaId={e.Mesa.Id}");
+        var deHoy = await ListarAsync(e.Mesero, $"?fecha={hoy:yyyy-MM-dd}");
+        var deAyer = await ListarAsync(e.Mesero, $"?fecha={hoy.AddDays(-1):yyyy-MM-dd}");
+
+        var fila = Assert.Single(deLaMesa.Items);
+        Assert.Equal(enMesa.Id, fila.Id);
+        Assert.Equal(1, fila.MesaNumero);
+        Assert.Equal(2, fila.CantidadPlatos);
+        Assert.Equal(70m, fila.Total);
+        Assert.Equal(2, deHoy.Total);
+        Assert.Equal(0, deAyer.Total);
+    }
+
+    [Fact]
+    public async Task Listar_sin_token_401()
+    {
+        var resp = await api.CreateClient().GetAsync(Ruta);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cocinero_no_ve_pedidos_403()
+    {
+        // Ni pedidos.crear ni pedidos.ver_todos (su vista es la cola de cocina).
+        var e = await PrepararAsync();
+        var cocinero = await PersonalDeAsync("Cocinero", e.LocalId);
+
+        var resp = await cocinero.GetAsync(Ruta);
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Listar_con_estado_invalido_400()
+    {
+        var e = await PrepararAsync();
+
+        var resp = await e.Mesero.GetAsync($"{Ruta}?estado=Volando");
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Obtener_inexistente_404()
+    {
+        var e = await PrepararAsync();
+
+        var resp = await e.Mesero.GetAsync($"{Ruta}/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+    }
+
+    // ---------- RN-32: sin pedidos.ver_todos, solo los propios ----------
+
+    [Fact]
+    public async Task Mesero_solo_ve_sus_pedidos()
+    {
+        var e = await PrepararAsync();
+        var mio = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var otroMesero = await PersonalDeAsync("Mesero", e.LocalId);
+        var ajeno = await ParaLlevarAsync(otroMesero, e.Gaseosa);
+
+        var lista = await ListarAsync(e.Mesero);
+        var verAjeno = await e.Mesero.GetAsync($"{Ruta}/{ajeno.Id}");
+
+        Assert.Equal(mio.Id, Assert.Single(lista.Items).Id);
+        Assert.Equal(HttpStatusCode.NotFound, verAjeno.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cajero_con_ver_todos_ve_los_del_local()
+    {
+        var e = await PrepararAsync();
+        var deUno = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var deOtro = await ParaLlevarAsync(await PersonalDeAsync("Mesero", e.LocalId), e.Gaseosa);
+        var cajero = await PersonalDeAsync("Cajero", e.LocalId);
+
+        var lista = await ListarAsync(cajero);
+        var verAjeno = await cajero.GetAsync($"{Ruta}/{deUno.Id}");
+
+        Assert.Equal([deOtro.Id, deUno.Id], lista.Items.Select(p => p.Id));
+        Assert.Equal(HttpStatusCode.OK, verAjeno.StatusCode);
+    }
+
+    // ---------- RN-23: todo pertenece al local de la sesión ----------
+
+    [Fact]
+    public async Task Pedido_de_otro_local_404()
+    {
+        // Aunque tenga pedidos.ver_todos, el cajero de otra sede no ve (ni lista) los pedidos de esta.
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var cajeroDeOtroLocal = await PersonalDeAsync("Cajero", await api.CrearLocalAsync());
+
+        var resp = await cajeroDeOtroLocal.GetAsync($"{Ruta}/{pedido.Id}");
+        var lista = await ListarAsync(cajeroDeOtroLocal);
+
+        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
+        Assert.DoesNotContain(lista.Items, p => p.Id == pedido.Id);
+    }
+
+    // ---------- RN-31: total calculado, no guardado ----------
+
+    [Fact]
+    public async Task Total_excluye_platos_cancelados()
+    {
+        var e = await PrepararAsync();
+        var pedido = await CrearAsync(e.Mesero, new
+        {
+            tipo = "ParaLlevar",
+            detalles = new object[] { new { productoId = e.Plato, cantidad = 2 }, new { productoId = e.Gaseosa, cantidad = 1 } },
+        });
+        Assert.Equal(75m, pedido.Total);
+        var gaseosa = pedido.Detalles.Single(d => d.ProductoId == e.Gaseosa);
+        // Hasta que existan los endpoints del bloque D, se cancela el plato y se aplica el descuento en la BD con el dominio.
+        await api.ConDbAsync(async db =>
+        {
+            var p = await db.Pedidos.Include(x => x.Detalles).SingleAsync(x => x.Id == pedido.Id);
+            p.CancelarDetalle(gaseosa.Id, "Se equivocó de bebida");
+            p.AplicarDescuento(10m);
+            return await db.SaveChangesAsync();
+        });
+
+        var detalle = (await e.Mesero.GetFromJsonAsync<PedidoDto>($"{Ruta}/{pedido.Id}", Json.Opciones))!;
+        var fila = Assert.Single((await ListarAsync(e.Mesero)).Items);
+
+        // El plato cancelado sigue en el detalle, pero no suma: 2 × 35 = 70; 70 − 10 = 60.
+        Assert.Equal(2, detalle.Detalles.Count);
+        Assert.Equal(70m, detalle.Subtotal);
+        Assert.Equal(60m, detalle.Total);
+        Assert.Equal(70m, fila.Subtotal);
+        Assert.Equal(10m, fila.Descuento);
+        Assert.Equal(60m, fila.Total);
+        Assert.Equal(2, fila.CantidadPlatos);
     }
 }
