@@ -7,7 +7,7 @@ El frontend vive en `../REST-FRONTEND` (otro repo); CORS en `Cors:Origenes`.
 ## Comandos
 
 ```bash
-docker compose up -d db                      # solo PostgreSQL (para dotnet run)
+docker compose up -d db                      # solo PostgreSQL (para dotnet run), en localhost:5433
 dotnet run --project src/RestSistem.Api      # API en http://localhost:5241/swagger
 docker compose up -d --build                 # todo en Docker → http://localhost:8080/swagger
 dotnet build RestSistem.slnx
