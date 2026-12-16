@@ -68,6 +68,95 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("categorias", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Cliente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AceptaPromociones")
+                        .HasColumnType("boolean")
+                        .HasColumnName("acepta_promociones");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime?>("AnonimizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anonimizado_en");
+
+                    b.Property<DateTime?>("ConsentimientoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consentimiento_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("email");
+
+                    b.Property<DateOnly?>("FechaNacimiento")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_nacimiento");
+
+                    b.Property<string>("Nombres")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombres");
+
+                    b.Property<string>("NumDoc")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("num_doc");
+
+                    b.Property<string>("Telefono")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("telefono");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<string>("TipoDoc")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("tipo_doc");
+
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clientes");
+
+                    b.HasIndex("UsuarioId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_clientes_usuario")
+                        .HasFilter("usuario_id IS NOT NULL");
+
+                    b.HasIndex("TipoDoc", "NumDoc")
+                        .IsUnique()
+                        .HasDatabaseName("ux_clientes_documento")
+                        .HasFilter("num_doc IS NOT NULL");
+
+                    b.ToTable("clientes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_clientes_consentimiento", "(acepta_promociones AND consentimiento_en IS NOT NULL) OR (NOT acepta_promociones AND fecha_nacimiento IS NULL)");
+
+                            t.HasCheckConstraint("ck_clientes_documento", "(tipo_doc IS NULL) = (num_doc IS NULL)");
+
+                            t.HasCheckConstraint("ck_clientes_usuario_colaborador", "usuario_id IS NULL OR tipo = 'Colaborador'");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Comprobante", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1385,6 +1474,15 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_usuario_locales_rol_id");
 
                     b.ToTable("usuario_locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Cliente", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_clientes_usuarios_usuario_id");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Comprobante", b =>

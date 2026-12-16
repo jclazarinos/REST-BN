@@ -16,6 +16,18 @@ public static class FormatoDocumento
     /// <summary>DNI: 8 dígitos (no tiene dígito verificador).</summary>
     public static bool DniValido(string? numero) => numero is { Length: 8 } && numero.All(char.IsAsciiDigit);
 
+    /// <summary>Carné de extranjería: hasta 12 letras o dígitos (no se consulta, solo se valida la forma).</summary>
+    public static bool CeValido(string? numero) => numero is { Length: >= 1 and <= 12 } && numero.All(char.IsAsciiLetterOrDigit);
+
+    /// <summary>El número tiene la forma de su tipo. Ninguno no es un documento: siempre falso.</summary>
+    public static bool Valido(TipoDocumentoCliente tipo, string? numero) => tipo switch
+    {
+        TipoDocumentoCliente.DNI => DniValido(numero),
+        TipoDocumentoCliente.RUC => RucValido(numero),
+        TipoDocumentoCliente.CE => CeValido(numero),
+        _ => false,
+    };
+
     /// <summary>
     /// RN-92: 11 dígitos, empieza con 10, 15, 17 o 20, y el último es el verificador de SUNAT (módulo 11):
     /// suma de los 10 primeros por los pesos 5,4,3,2,7,6,5,4,3,2; verificador = 11 − (suma mod 11), con 10 → 0 y 11 → 1.

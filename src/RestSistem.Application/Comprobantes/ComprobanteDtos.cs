@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Text.RegularExpressions;
 
 using RestSistem.Application.Common.Models;
 using RestSistem.Domain.Entities;
@@ -90,7 +89,7 @@ public sealed record ComprobanteDto(
 /// 12 letras o dígitos; sin documento no se envía número. Con DNI o RUC y sin nombre, el servicio lo autocompleta (RN-93). Una Factura sin documento también es 400. Que una Factura tenga
 /// DNI, o una boleta de S/ 700 vaya sin documento, son reglas de negocio (RN-46, RN-88: 422).
 /// </summary>
-public sealed partial record EmitirComprobanteRequest : IValidatableObject
+public sealed record EmitirComprobanteRequest : IValidatableObject
 {
     [Required]
     public required TipoComprobante? Tipo { get; init; }
@@ -112,10 +111,7 @@ public sealed partial record EmitirComprobanteRequest : IValidatableObject
         var valido = ClienteTipoDoc switch
         {
             TipoDocumentoCliente.Ninguno => string.IsNullOrEmpty(numero),
-            TipoDocumentoCliente.DNI => FormatoDocumento.DniValido(numero),
-            TipoDocumentoCliente.RUC => FormatoDocumento.RucValido(numero),
-            TipoDocumentoCliente.CE => numero is not null && Ce().IsMatch(numero),
-            _ => false,
+            var documento => FormatoDocumento.Valido(documento, numero),
         };
         if (!valido)
         {
@@ -129,9 +125,6 @@ public sealed partial record EmitirComprobanteRequest : IValidatableObject
             yield return new ValidationResult("Una factura exige el RUC del cliente.", [nameof(ClienteTipoDoc)]);
         }
     }
-
-    [GeneratedRegex("^[A-Za-z0-9]{1,12}$")]
-    private static partial Regex Ce();
 }
 
 /// <summary>CU-34: motivo obligatorio (400 si falta o está en blanco; la BD lo exige además con un CHECK).</summary>

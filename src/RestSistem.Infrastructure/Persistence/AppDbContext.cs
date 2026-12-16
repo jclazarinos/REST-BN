@@ -6,6 +6,7 @@ using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Domain.Common;
 using RestSistem.Domain.Entities;
+using RestSistem.Infrastructure.Persistence.Configurations;
 
 namespace RestSistem.Infrastructure.Persistence;
 
@@ -50,6 +51,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // Servicios externos
     public DbSet<DocumentoConsultado> DocumentosConsultados => Set<DocumentoConsultado>();
 
+    // Fase 2: clientes
+    public DbSet<Cliente> Clientes => Set<Cliente>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.
@@ -86,6 +90,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-89: dos dueños registraron a la vez la misma serie, o el mismo tipo en un local.
         ["ix_series_comprobante_serie"] = "Esa serie ya está registrada.",
         ["ix_series_comprobante_local_id_tipo"] = "El local ya tiene una serie de ese tipo.",
+
+        // RN-54 y RN-100: dos personas registraron a la vez el mismo documento, o vincularon el mismo usuario.
+        [ClienteConfiguration.IndiceDocumento] = "Ya hay un cliente registrado con ese documento.",
+        [ClienteConfiguration.IndiceUsuario] = "Ese usuario ya está vinculado a otro colaborador.",
     };
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

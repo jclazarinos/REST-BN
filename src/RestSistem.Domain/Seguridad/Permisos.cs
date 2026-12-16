@@ -38,6 +38,9 @@ public static class Permisos
     // Gestión
     public const string ReportesVer = "reportes.ver";
 
+    // Clientes (Fase 2)
+    public const string ClientesGestionar = "clientes.gestionar";
+
     public sealed record Definicion(string Codigo, string Modulo, string Descripcion);
 
     public static readonly IReadOnlyList<Definicion> Catalogo =
@@ -62,5 +65,6 @@ public static class Permisos
         new(ComprobantesEmitir, "Comprobantes", "Emitir notas de venta, boletas y facturas"),
         new(ComprobantesAnular, "Comprobantes", "Anular comprobantes emitidos"),
         new(ReportesVer, "Gestión", "Ver reportes de ventas del local"),
+        new(ClientesGestionar, "Clientes", "Registrar, editar y anonimizar clientes y colaboradores (cartera de todas las sedes)"),
     ];
 }

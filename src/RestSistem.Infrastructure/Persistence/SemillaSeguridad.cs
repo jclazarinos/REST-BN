@@ -23,14 +23,14 @@ internal static class SemillaSeguridad
             P.PedidosCrear, P.PedidosVerTodos, P.PedidosCancelar, P.PedidosAplicarDescuento,
             P.CocinaVer, P.CocinaActualizar, P.DeliveryGestionar,
             P.CajaOperar, P.CajaVerCierres, P.PagosRegistrar, P.CuentasDividir,
-            P.ComprobantesEmitir, P.ComprobantesAnular, P.ReportesVer,
+            P.ComprobantesEmitir, P.ComprobantesAnular, P.ReportesVer, P.ClientesGestionar,
         ]),
         ("Mesero", "Atiende mesas y toma pedidos", [P.PedidosCrear, P.CuentasDividir, P.CocinaVer]),
         ("Cocinero", "Prepara los platos de la cola de cocina", [P.CocinaVer, P.CocinaActualizar, P.CartaDisponibilidad]),
         ("Cajero", "Cobra, emite comprobantes y gestiona delivery",
         [
             P.PedidosCrear, P.PedidosVerTodos, P.DeliveryGestionar,
-            P.CajaOperar, P.PagosRegistrar, P.CuentasDividir, P.ComprobantesEmitir,
+            P.CajaOperar, P.PagosRegistrar, P.CuentasDividir, P.ComprobantesEmitir, P.ClientesGestionar,
         ]),
     ];
 

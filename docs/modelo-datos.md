@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.7** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.8** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -356,11 +356,31 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
 
 ## 6. 🔮 Fase 2: clientes, promociones y reservas
 
-- `clientes`: tipo (`Cliente`/`Colaborador`), tipo_doc, num_doc (único si no es NULL), nombres, telefono, email, fecha_nacimiento NULL, acepta_promociones, usuario_id FK NULL.
+- ✅ `clientes` (v3.8, migración `AgregarClientes`): cartera **global**, sin `local_id` (el mismo cliente en todas las sedes).
+
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | tipo | varchar(20) | `Cliente` / `Colaborador` |
+  | tipo_doc | varchar(10) NULL | `DNI` / `RUC` / `CE`; NULL = sin documento |
+  | num_doc | varchar(15) NULL | formato según su tipo (RUC con verificador) |
+  | nombres | varchar(200) | con DNI/RUC y sin nombre, se completa con la consulta (RN-102) |
+  | telefono, email | varchar(20) / varchar(150) NULL | email en minúsculas |
+  | fecha_nacimiento | date NULL | solo con consentimiento (RN-99) |
+  | acepta_promociones | boolean | `false` por defecto; solo se marca a pedido del cliente |
+  | consentimiento_en | timestamptz NULL | cuándo aceptó (RN-99) |
+  | anonimizado_en | timestamptz NULL | supresión de datos (RN-101); no vuelve atrás |
+  | usuario_id | uuid NULL FK → usuarios (SET NULL) | solo un `Colaborador` (RN-100) |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+
+  - Índices únicos parciales: `ux_clientes_documento` (tipo_doc, num_doc) `WHERE num_doc IS NOT NULL` (RN-54) y `ux_clientes_usuario` (usuario_id) `WHERE usuario_id IS NOT NULL` (RN-100). Ambos responden 409.
+  - CHECK: `ck_clientes_usuario_colaborador` (usuario_id solo en un colaborador), `ck_clientes_consentimiento` (aceptar promociones exige `consentimiento_en`; sin aceptarlas no hay `fecha_nacimiento`) y `ck_clientes_documento` (tipo y número van juntos).
+  - **Ley 29733:** un cliente no se borra; se **anonimiza** (`POST /api/clientes/{id}/anonimizar`). El nombre pasa a "Cliente anonimizado" y se vacían el documento, el contacto, la fecha de nacimiento, el consentimiento y el usuario. La fila queda para que pedidos, comprobantes y reservas sigan cuadrando, y el documento queda libre.
+  - Búsqueda por nombre con `ILIKE` sin índice (la tabla es chica); si crece, `pg_trgm`.
 - `promociones`: nombre, descripcion, tipo_descuento (`Porcentaje`/`MontoFijo`), valor, vigente_desde/hasta, dirigida_a (`Todos`/`Clientes`/`Colaboradores`), activa. Más `promocion_locales`.
 - `reservas`: local_id, cliente_id, mesa_id NULL, fecha_hora, personas, estado (`Pendiente`/`Confirmada`/`Atendida`/`Cancelada`/`NoAsistio`), nota.
 
-Solo agregan tablas nuevas y columnas NULL (`pedidos.cliente_id`, `pedidos.promocion_id`, `comprobantes.cliente_id`). Se pueden incorporar después sin romper nada.
+Solo agregan tablas nuevas y columnas NULL (`pedidos.cliente_id`, `pedidos.promocion_id`, `comprobantes.cliente_id`; esas columnas llegan con Promociones, no con Clientes). Se pueden incorporar después sin romper nada.
 
 ---
 

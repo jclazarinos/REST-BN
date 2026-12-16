@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using RestSistem.Application.Auth;
 using RestSistem.Application.Caja;
+using RestSistem.Application.Clientes;
 using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Cocina;
@@ -61,6 +62,9 @@ public static class DependencyInjection
 
         // Reportes (solo lectura)
         services.AddScoped<IReporteService, ReporteService>();
+
+        // Clientes (Fase 2)
+        services.AddScoped<IClienteService, ClienteService>();
 
         return services;
     }

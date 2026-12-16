@@ -48,5 +48,8 @@ public interface IAppDbContext
     // Servicios externos
     DbSet<DocumentoConsultado> DocumentosConsultados { get; }
 
+    // Fase 2: clientes
+    DbSet<Cliente> Clientes { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

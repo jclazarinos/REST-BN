@@ -483,3 +483,57 @@ Authorization: Bearer {{token}}
 ### Ventas por mesero
 GET {{host}}/api/reportes/meseros?desde=2026-12-01&hasta=2026-12-31
 Authorization: Bearer {{token}}
+
+### ---------- Clientes (clientes.gestionar: Administrador de local y Cajero). Cartera global, de todas las sedes ----------
+### Buscar por nombre, documento o teléfono (tipo=Cliente|Colaborador; incluirAnonimizados=true para verlos)
+GET {{host}}/api/clientes?buscar=ana&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Registrar. Promociones solo con consentimiento y un email o teléfono; la fecha de nacimiento, solo con consentimiento
+POST {{host}}/api/clientes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Cliente",
+  "tipoDoc": "DNI",
+  "numDoc": "45678912",
+  "nombres": "Ana Pérez",
+  "telefono": "987654321",
+  "email": "ana@correo.pe",
+  "aceptaPromociones": true,
+  "fechaNacimiento": "1990-05-01"
+}
+
+### Registrar solo con RUC: el nombre se completa con la consulta DNI/RUC
+POST {{host}}/api/clientes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipoDoc": "RUC",
+  "numDoc": "20131312955",
+  "email": "compras@empresa.pe"
+}
+
+### Ver un cliente
+@clienteId = 00000000-0000-0000-0000-000000000000
+GET {{host}}/api/clientes/{{clienteId}}
+Authorization: Bearer {{token}}
+
+### Editar (reemplaza la ficha completa). Sin aceptaPromociones se retira el consentimiento y se borra la fecha de nacimiento
+PUT {{host}}/api/clientes/{{clienteId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Cliente",
+  "tipoDoc": "DNI",
+  "numDoc": "45678912",
+  "nombres": "Ana María Pérez",
+  "telefono": "987654321"
+}
+
+### Anonimizar (supresión de datos, Ley 29733). Irreversible; no hay DELETE
+POST {{host}}/api/clientes/{{clienteId}}/anonimizar
+Authorization: Bearer {{token}}

@@ -81,5 +81,7 @@ con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el ped
 (series por local, emitir nota de venta/boleta/factura con correlativo sin huecos, SUNAT detrás de `IFacturacionElectronica` con `FacturacionFalsa`, anular, reenviar)
 DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
 y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
+Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
+para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza). Siguen Promociones y Reservas.
 Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.
