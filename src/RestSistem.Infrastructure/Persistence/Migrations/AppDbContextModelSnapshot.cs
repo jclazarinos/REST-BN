@@ -88,6 +88,91 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("contadores_pedido", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Cuenta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Etiqueta")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("etiqueta");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto");
+
+                    b.Property<short>("Numero")
+                        .HasColumnType("smallint")
+                        .HasColumnName("numero");
+
+                    b.Property<Guid>("PedidoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cuentas");
+
+                    b.HasIndex("PedidoId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cuentas_pedido_id_numero");
+
+                    b.ToTable("cuentas", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cuentas_monto", "monto >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.CuentaItem", b =>
+                {
+                    b.Property<Guid>("CuentaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cuenta_id");
+
+                    b.Property<Guid>("PedidoDetalleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_detalle_id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.HasKey("CuentaId", "PedidoDetalleId")
+                        .HasName("pk_cuenta_items");
+
+                    b.HasIndex("PedidoDetalleId")
+                        .HasDatabaseName("ix_cuenta_items_pedido_detalle_id");
+
+                    b.ToTable("cuenta_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cuenta_items_cantidad", "cantidad > 0");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Entrega", b =>
                 {
                     b.Property<Guid>("Id")
@@ -277,6 +362,59 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("mesas", null, t =>
                         {
                             t.HasCheckConstraint("ck_mesas_capacidad", "capacidad > 0");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Pago", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CuentaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cuenta_id");
+
+                    b.Property<string>("Metodo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("metodo");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto");
+
+                    b.Property<string>("Referencia")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("referencia");
+
+                    b.Property<Guid>("TurnoCajaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turno_caja_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pagos");
+
+                    b.HasIndex("CuentaId")
+                        .HasDatabaseName("ix_pagos_cuenta_id");
+
+                    b.HasIndex("TurnoCajaId")
+                        .HasDatabaseName("ix_pagos_turno_caja_id");
+
+                    b.ToTable("pagos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pagos_monto", "monto > 0");
                         });
                 });
 
@@ -715,6 +853,80 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("rol_permisos", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.TurnoCaja", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("CajeroId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cajero_id");
+
+                    b.Property<DateTime?>("CerradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cerrado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<decimal?>("Diferencia")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("diferencia");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<decimal?>("MontoDeclarado")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto_declarado");
+
+                    b.Property<decimal?>("MontoEsperado")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto_esperado");
+
+                    b.Property<decimal>("MontoInicial")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto_inicial");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("observaciones");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_turnos_caja");
+
+                    b.HasIndex("CajeroId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_turnos_caja_cajero_abierto")
+                        .HasFilter("cerrado_en IS NULL");
+
+                    b.HasIndex("LocalId", "CreadoEn")
+                        .HasDatabaseName("ix_turnos_caja_local_id_creado_en");
+
+                    b.ToTable("turnos_caja", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_turnos_caja_monto_inicial", "monto_inicial >= 0");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Usuario", b =>
                 {
                     b.Property<Guid>("Id")
@@ -812,6 +1024,37 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_contadores_pedido_locales_local_id");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Cuenta", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Pedido", "Pedido")
+                        .WithMany("Cuentas")
+                        .HasForeignKey("PedidoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cuentas_pedidos_pedido_id");
+
+                    b.Navigation("Pedido");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.CuentaItem", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Cuenta", null)
+                        .WithMany("Items")
+                        .HasForeignKey("CuentaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cuenta_items_cuentas_cuenta_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.PedidoDetalle", "PedidoDetalle")
+                        .WithMany()
+                        .HasForeignKey("PedidoDetalleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cuenta_items_pedido_detalles_pedido_detalle_id");
+
+                    b.Navigation("PedidoDetalle");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Entrega", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Pedido", "Pedido")
@@ -834,6 +1077,23 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_mesas_locales_local_id");
 
                     b.Navigation("Local");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Pago", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Cuenta", null)
+                        .WithMany("Pagos")
+                        .HasForeignKey("CuentaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagos_cuentas_cuenta_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.TurnoCaja", null)
+                        .WithMany()
+                        .HasForeignKey("TurnoCajaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagos_turnos_caja_turno_caja_id");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
@@ -960,6 +1220,27 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Rol");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.TurnoCaja", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", "Cajero")
+                        .WithMany()
+                        .HasForeignKey("CajeroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_turnos_caja_usuarios_cajero_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_turnos_caja_locales_local_id");
+
+                    b.Navigation("Cajero");
+
+                    b.Navigation("Local");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.UsuarioLocal", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Local", "Local")
@@ -990,8 +1271,17 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Cuenta", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Pagos");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
                 {
+                    b.Navigation("Cuentas");
+
                     b.Navigation("Detalles");
 
                     b.Navigation("Entrega");

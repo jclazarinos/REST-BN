@@ -156,7 +156,7 @@ internal sealed class DeliveryService(
 
     /// <summary>El agregado completo (platos y entrega) con tracking, para modificarlo. RN-73 lo protege al guardar.</summary>
     private async Task<Pedido> CargarAsync(Guid pedidoId, CancellationToken ct) =>
-        await DelLocal().Include(p => p.Detalles).Include(p => p.Entrega).FirstOrDefaultAsync(p => p.Id == pedidoId, ct)
+        await DelLocal().ConAgregado().FirstOrDefaultAsync(p => p.Id == pedidoId, ct)
             ?? throw new NoEncontradoException("Delivery", pedidoId);
 
     private Guid LocalDeLaSesion() =>

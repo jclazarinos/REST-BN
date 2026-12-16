@@ -35,6 +35,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // Delivery
     public DbSet<Entrega> Entregas => Set<Entrega>();
 
+    // Caja
+    public DbSet<TurnoCaja> TurnosCaja => Set<TurnoCaja>();
+    public DbSet<Cuenta> Cuentas => Set<Cuenta>();
+    public DbSet<CuentaItem> CuentaItems => Set<CuentaItem>();
+    public DbSet<Pago> Pagos => Set<Pago>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.
@@ -57,12 +63,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     {
         // RN-64: dos meseros abrieron la misma mesa a la vez; el servicio no pudo verlo, la BD sí.
         ["ux_pedidos_mesa_activa"] = "La mesa ya tiene un pedido abierto.",
+
+        // RN-42: el mismo cajero abrió dos turnos a la vez (dos pestañas).
+        ["ux_turnos_caja_cajero_abierto"] = "Ya tienes un turno de caja abierto.",
+
+        // RN-73: dos personas crearon a la vez la cuenta 1 del mismo pedido (dos primeros pagos simultáneos sin dividir).
+        // El INSERT choca antes de que se compare el xmin del pedido, pero es el mismo choque: mismo 409 y mismo consejo.
+        ["ix_cuentas_pedido_id_numero"] = "Otra persona modificó este pedido al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.",
     };
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var ahora = reloj.GetUtcNow().UtcDateTime;
         TocarPedidosConPartesModificadas();
+        TocarTurnosConPagosNuevos();
 
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
         foreach (var entry in ChangeTracker.Entries<IAuditable>())
@@ -106,8 +120,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     {
         static bool Cambio(EntityState s) => s is EntityState.Added or EntityState.Modified or EntityState.Deleted;
 
+        // Ítems y pagos cuelgan de una cuenta: su pedido sale de la cuenta (cargada, porque se llega a ellos a través de ella).
+        var pedidoDeCuenta = ChangeTracker.Entries<Cuenta>().ToDictionary(e => e.Entity.Id, e => e.Entity.PedidoId);
+        Guid PedidoDe(Guid cuentaId) => pedidoDeCuenta.TryGetValue(cuentaId, out var pedidoId)
+            ? pedidoId
+            : throw new InvalidOperationException(
+                "Un ítem o un pago de cuenta se modifica a través de su pedido: carga el Pedido con sus Cuentas (RN-73).");
+
         var pedidoIds = ChangeTracker.Entries<PedidoDetalle>().Where(e => Cambio(e.State)).Select(e => e.Entity.PedidoId)
             .Concat(ChangeTracker.Entries<Entrega>().Where(e => Cambio(e.State)).Select(e => e.Entity.PedidoId))
+            .Concat(ChangeTracker.Entries<Cuenta>().Where(e => Cambio(e.State)).Select(e => e.Entity.PedidoId))
+            .Concat(ChangeTracker.Entries<CuentaItem>().Where(e => Cambio(e.State)).Select(e => PedidoDe(e.Entity.CuentaId)))
+            .Concat(ChangeTracker.Entries<Pago>().Where(e => Cambio(e.State)).Select(e => PedidoDe(e.Entity.CuentaId)))
             .ToHashSet();
         if (pedidoIds.Count == 0)
         {
@@ -120,12 +144,41 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             if (!pedidos.TryGetValue(pedidoId, out var pedido))
             {
                 throw new InvalidOperationException(
-                    "Un plato o una entrega se modifica a través de su pedido: carga el Pedido con sus Detalles y su Entrega antes de guardarlo (RN-73).");
+                    "Un plato, una entrega o una cuenta se modifica a través de su pedido: carga el Pedido con su agregado completo antes de guardarlo (RN-73).");
             }
 
             if (pedido.State == EntityState.Unchanged)
             {
                 pedido.Property(p => p.ActualizadoEn).IsModified = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// RN-86: un pago nuevo también cuenta como cambio de su turno, así el UPDATE del turno lleva "AND xmin = @leido".
+    /// Si el cajero cerró el turno mientras tanto, este guardado afecta 0 filas → 409, y el pago no entra a un turno cerrado.
+    /// El turno debe estar cargado: es la prueba de que el servicio comprobó que estaba abierto.
+    /// </summary>
+    private void TocarTurnosConPagosNuevos()
+    {
+        var turnoIds = ChangeTracker.Entries<Pago>().Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity.TurnoCajaId).ToHashSet();
+        if (turnoIds.Count == 0)
+        {
+            return;
+        }
+
+        var turnos = ChangeTracker.Entries<TurnoCaja>().ToDictionary(e => e.Entity.Id);
+        foreach (var turnoId in turnoIds)
+        {
+            if (!turnos.TryGetValue(turnoId, out var turno))
+            {
+                throw new InvalidOperationException("Un pago se registra con su turno de caja cargado (RN-86).");
+            }
+
+            if (turno.State == EntityState.Unchanged)
+            {
+                turno.Property(t => t.ActualizadoEn).IsModified = true;
             }
         }
     }

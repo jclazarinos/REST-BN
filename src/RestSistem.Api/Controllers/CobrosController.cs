@@ -1,0 +1,69 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+using RestSistem.Application.Caja;
+using RestSistem.Domain.Seguridad;
+
+namespace RestSistem.Api.Controllers;
+
+/// <summary>
+/// El cobro de un pedido: ver sus cuentas, dividirlo y registrar pagos. Ver y dividir siguen la visibilidad del pedido
+/// (sin pedidos.ver_todos, solo los propios); cobrar es de toda la caja del local. Lo ajeno o de otro local: 404.
+/// </summary>
+[ApiController]
+[Route("api/pedidos/{pedidoId:guid}")]
+[Authorize]
+[Produces("application/json")]
+public sealed class CobrosController(ICobroService cobros) : ControllerBase
+{
+    /// <summary>CU-47: modo, total, pagado y saldo; cada cuenta con sus ítems y pagos. Sin dividir: ninguna cuenta.</summary>
+    [HttpGet("cuentas")]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<CuentasDelPedidoDto> Cuentas(Guid pedidoId, CancellationToken ct) =>
+        await cobros.ObtenerCuentasAsync(pedidoId, ct);
+
+    /// <summary>
+    /// CU-28: divide (o vuelve a dividir) un pedido PorCobrar sin pagos: Unica, PartesIguales (partes), Montos
+    /// (cuentas con monto) o PorItems (cuentas con platos). Forma inválida: 400. Montos que no suman o platos mal
+    /// repartidos, pedido no PorCobrar o con pagos: 422.
+    /// </summary>
+    [HttpPut("division")]
+    [Authorize(Policy = Permisos.CuentasDividir)]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CuentasDelPedidoDto> Dividir(Guid pedidoId, DividirCuentaRequest request, CancellationToken ct) =>
+        await cobros.DividirAsync(pedidoId, request, ct);
+
+    /// <summary>CU-28: deshace la división (para cambiar el total: descuento, quitar platos). Con pagos: 422.</summary>
+    [HttpDelete("division")]
+    [Authorize(Policy = Permisos.CuentasDividir)]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CuentasDelPedidoDto> DeshacerDivision(Guid pedidoId, CancellationToken ct) =>
+        await cobros.DeshacerDivisionAsync(pedidoId, ct);
+
+    /// <summary>
+    /// CU-32: registra un pago en mi turno abierto. Sin dividir se cobra la cuenta Unica; dividido, se indica la cuenta.
+    /// Al saldar todas, el pedido pasa a Pagado. Sin turno, pedido no PorCobrar, monto mayor que el saldo o cuenta sin
+    /// indicar: 422. Cuenta inexistente: 404. Otro cobro o un cierre a la vez: 409.
+    /// </summary>
+    [HttpPost("pagos")]
+    [Authorize(Policy = Permisos.PagosRegistrar)]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CuentasDelPedidoDto> RegistrarPago(Guid pedidoId, RegistrarPagoRequest request, CancellationToken ct) =>
+        await cobros.RegistrarPagoAsync(pedidoId, request, ct);
+}

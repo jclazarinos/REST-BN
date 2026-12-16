@@ -15,6 +15,7 @@ public class Pedido : Entidad
     public const int MotivoMaxLength = 200;
 
     private readonly List<PedidoDetalle> _detalles = [];
+    private readonly List<Cuenta> _cuentas = [];
 
     /// <summary>Para EF.</summary>
     private Pedido()
@@ -107,6 +108,11 @@ public class Pedido : Entidad
     /// <summary>Solo en pedidos Delivery (RN-36). Para modificar el pedido hay que cargarla (Include).</summary>
     public Entrega? Entrega { get; private set; }
 
+    /// <summary>Cómo se cobra (Caja). Vacío hasta que se divide o se registra el primer pago (RN-39).</summary>
+    public IReadOnlyCollection<Cuenta> Cuentas => _cuentas;
+
+    public bool TienePagos => _cuentas.Any(c => c.Pagos.Count > 0);
+
     /// <summary>Ocupa la mesa: Abierto o PorCobrar (RN-25, RN-64).</summary>
     public bool EstaActivo => Estado is EstadoPedido.Abierto or EstadoPedido.PorCobrar;
 
@@ -164,6 +170,12 @@ public class Pedido : Entidad
             throw new ReglaDominioException("Indica el motivo de la cancelación.");
         }
 
+        // RN-84: con dinero cobrado no se cancela; devolverlo queda fuera del sistema en esta fase.
+        if (TienePagos)
+        {
+            throw new ReglaDominioException("El pedido ya tiene pagos: no se puede cancelar.");
+        }
+
         // RN-77: si la comida ya salió (EnCamino) o llegó (Entregado), no hay nada que cancelar. Tras un Fallido, sí.
         var entrega = EntregaCargada();
         if (entrega?.Estado is EstadoEntrega.EnCamino or EstadoEntrega.Entregado)
@@ -182,6 +194,7 @@ public class Pedido : Entidad
             detalle.Cancelar(motivo);
         }
 
+        _cuentas.Clear(); // sin pagos (RN-84): una división de un pedido cancelado no significa nada
         Estado = EstadoPedido.Cancelado;
         MotivoCancelacion = motivo.Trim();
         CerradoEn = ahora;
@@ -196,6 +209,7 @@ public class Pedido : Entidad
         }
 
         ExigirEntregaSinDespachar("quitar platos");
+        ExigirSinDividir("quitar platos");
 
         var detalle = PlatoDe(detalleId);
 
@@ -225,6 +239,215 @@ public class Pedido : Entidad
         var detalle = PlatoDe(detalleId);
         detalle.Entregar(ahora);
         return detalle;
+    }
+
+    // ---------- Caja: cuentas y pagos (solo cambian a través del pedido: RN-73) ----------
+
+    /// <summary>CU-28, modo Unica: una sola cuenta por el total ("todo junto").</summary>
+    public void DividirUnica(DateTime ahora)
+    {
+        PrepararDivision();
+        _cuentas.Add(new Cuenta(1, null, Total()));
+        TerminarDivision(ModoDivision.Unica, ahora);
+    }
+
+    /// <summary>CU-28 y RN-40: total ÷ n redondeado hacia abajo a céntimos; el residuo va a la última cuenta.</summary>
+    public void DividirEnPartesIguales(int partes, DateTime ahora)
+    {
+        if (partes is < 2 or > MaximoCuentas)
+        {
+            throw new ReglaDominioException($"Se divide en 2 a {MaximoCuentas} partes.");
+        }
+
+        PrepararDivision();
+        var total = Total();
+        var parte = decimal.Round(total / partes, 2, MidpointRounding.ToZero);
+        for (short i = 1; i <= partes; i++)
+        {
+            _cuentas.Add(new Cuenta(i, null, i == partes ? total - (parte * (partes - 1)) : parte));
+        }
+
+        TerminarDivision(ModoDivision.PartesIguales, ahora);
+    }
+
+    /// <summary>CU-28 y RN-40: montos libres que deben sumar exactamente el total.</summary>
+    public void DividirPorMontos(IReadOnlyList<(string? Etiqueta, decimal Monto)> cuentas, DateTime ahora)
+    {
+        ValidarCantidadDeCuentas(cuentas.Count);
+        PrepararDivision();
+
+        var suma = cuentas.Sum(c => c.Monto);
+        if (suma != Total())
+        {
+            throw new ReglaDominioException($"Las cuentas suman {Soles(suma)} y el total es {Soles(Total())}.");
+        }
+
+        short numero = 1;
+        foreach (var (etiqueta, monto) in cuentas)
+        {
+            _cuentas.Add(new Cuenta(numero++, etiqueta, monto));
+        }
+
+        TerminarDivision(ModoDivision.Montos, ahora);
+    }
+
+    /// <summary>
+    /// CU-28, RN-41 y RN-40: cada plato no cancelado se reparte completo (se puede partir su cantidad: 1 de 3 cervezas
+    /// a cada uno). El monto de cada cuenta es lo suyo menos su parte del descuento, prorrateado por importe;
+    /// los céntimos que deja el redondeo van a la última cuenta, así la suma es exactamente el total.
+    /// </summary>
+    public void DividirPorItems(IReadOnlyList<(string? Etiqueta, IReadOnlyList<ItemDeCuenta> Items)> cuentas, DateTime ahora)
+    {
+        ValidarCantidadDeCuentas(cuentas.Count);
+        PrepararDivision();
+
+        var vivos = _detalles.Where(d => !d.EstaCancelado).ToDictionary(d => d.Id);
+        var repartido = new Dictionary<Guid, int>();
+        foreach (var item in cuentas.SelectMany(c => c.Items))
+        {
+            if (!vivos.ContainsKey(item.DetalleId))
+            {
+                throw new ReglaDominioException("Solo se reparten platos no cancelados de este pedido.");
+            }
+
+            repartido[item.DetalleId] = repartido.GetValueOrDefault(item.DetalleId) + item.Cantidad;
+        }
+
+        var malRepartidos = vivos.Values.Count(d => repartido.GetValueOrDefault(d.Id) != d.Cantidad);
+        if (malRepartidos > 0)
+        {
+            throw new ReglaDominioException(
+                $"Cada plato se reparte completo, ni más ni menos: revisa {malRepartidos} plato(s).");
+        }
+
+        if (cuentas.Any(c => c.Items.Count == 0))
+        {
+            throw new ReglaDominioException("Cada cuenta lleva al menos un plato.");
+        }
+
+        // La PK de cuenta_items es (cuenta, plato): repetirlo daría un error de BD en vez de un 422.
+        if (cuentas.Any(c => c.Items.GroupBy(it => it.DetalleId).Any(g => g.Count() > 1)))
+        {
+            throw new ReglaDominioException("Un plato aparece dos veces en la misma cuenta: junta sus cantidades.");
+        }
+
+        var subtotal = Subtotal();
+        var total = Total();
+        decimal asignado = 0;
+        for (var i = 0; i < cuentas.Count; i++)
+        {
+            decimal monto;
+            if (i == cuentas.Count - 1)
+            {
+                monto = total - asignado;
+            }
+            else
+            {
+                var importe = cuentas[i].Items.Sum(it => it.Cantidad * vivos[it.DetalleId].PrecioUnitario);
+                var descuento = subtotal == 0 ? 0 : decimal.Round(Descuento * importe / subtotal, 2, MidpointRounding.AwayFromZero);
+                monto = importe - descuento;
+            }
+
+            _cuentas.Add(new Cuenta((short)(i + 1), cuentas[i].Etiqueta, monto, cuentas[i].Items));
+            asignado += monto;
+        }
+
+        TerminarDivision(ModoDivision.PorItems, ahora);
+    }
+
+    /// <summary>CU-28 y RN-37: vuelve a "sin dividir" (y libera el total: RN-85), solo si aún no hay pagos.</summary>
+    public void DeshacerDivision()
+    {
+        PrepararDivision();
+        ModoDivision = ModoDivision.Unica;
+    }
+
+    /// <summary>
+    /// CU-32. RN-81: solo PorCobrar. RN-39: sin dividir, crea la cuenta Unica. RN-82 (saldo) lo exige la cuenta.
+    /// RN-83: con todas las cuentas saldadas, el pedido queda Pagado y la mesa libre.
+    /// </summary>
+    public Pago RegistrarPago(short? numeroCuenta, MetodoPago metodo, decimal monto, string? referencia, Guid turnoCajaId, DateTime ahora)
+    {
+        if (Estado != EstadoPedido.PorCobrar)
+        {
+            throw new ReglaDominioException(Estado == EstadoPedido.Abierto
+                ? "Primero pide la cuenta: solo se cobra un pedido PorCobrar."
+                : $"El pedido ya está {Estado}: no admite pagos.");
+        }
+
+        if (_cuentas.Count == 0)
+        {
+            _cuentas.Add(new Cuenta(1, null, Total()));
+            ModoDivision = ModoDivision.Unica;
+        }
+
+        Cuenta cuenta;
+        if (numeroCuenta is { } numero)
+        {
+            cuenta = _cuentas.SingleOrDefault(c => c.Numero == numero)
+                ?? throw new ReglaDominioException($"El pedido no tiene la cuenta {numero}.");
+        }
+        else
+        {
+            cuenta = _cuentas.Count == 1
+                ? _cuentas[0]
+                : throw new ReglaDominioException($"El pedido está dividido en {_cuentas.Count} cuentas: indica cuál se paga.");
+        }
+
+        var pago = cuenta.RegistrarPago(metodo, monto, referencia, turnoCajaId);
+        CerrarSiEstaSaldado(ahora);
+        return pago;
+    }
+
+    public const int MaximoCuentas = 20;
+
+    /// <summary>RN-37: se divide (o se deshace) solo un pedido PorCobrar y sin pagos. Empieza de cero.</summary>
+    private void PrepararDivision()
+    {
+        if (Estado != EstadoPedido.PorCobrar)
+        {
+            throw new ReglaDominioException($"Solo se divide un pedido PorCobrar (este está {Estado}).");
+        }
+
+        if (TienePagos)
+        {
+            throw new ReglaDominioException("El pedido ya tiene pagos: su división no se puede cambiar.");
+        }
+
+        _cuentas.Clear();
+    }
+
+    private void TerminarDivision(ModoDivision modo, DateTime ahora)
+    {
+        ModoDivision = modo;
+        CerrarSiEstaSaldado(ahora); // un total 0 (descuento total) queda Pagado al dividir (RN-83)
+    }
+
+    private static void ValidarCantidadDeCuentas(int cantidad)
+    {
+        if (cantidad is < 1 or > MaximoCuentas)
+        {
+            throw new ReglaDominioException($"Se divide en 1 a {MaximoCuentas} cuentas.");
+        }
+    }
+
+    /// <summary>RN-83.</summary>
+    private void CerrarSiEstaSaldado(DateTime ahora)
+    {
+        if (_cuentas.Count > 0 && _cuentas.All(c => c.Estado == EstadoCuenta.Pagada))
+        {
+            Estado = EstadoPedido.Pagado;
+            CerradoEn = ahora;
+        }
+    }
+
+    /// <summary>RN-85: las cuentas guardan montos congelados que deben sumar el total.</summary>
+    private void ExigirSinDividir(string accion)
+    {
+        if (_cuentas.Count > 0)
+        {
+            throw new ReglaDominioException($"La cuenta ya está dividida: deshaz la división para {accion}.");
+        }
     }
 
     // ---------- Delivery (la entrega solo cambia a través del pedido: RN-73) ----------
@@ -310,6 +533,8 @@ public class Pedido : Entidad
         {
             throw new ReglaDominioException($"El pedido ya está {Estado}: no admite descuentos.");
         }
+
+        ExigirSinDividir("cambiar el descuento");
 
         if (monto < 0)
         {

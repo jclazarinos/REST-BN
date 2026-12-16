@@ -182,41 +182,15 @@ internal sealed class PedidoService(
 
     // ---------- Reglas que necesitan la BD o la sesión ----------
 
-    /// <summary>
-    /// El pedido visible para la sesión con su agregado completo (platos y, si es delivery, su entrega: RN-77 la consulta),
-    /// para modificarlo (con tracking). Ajeno o inexistente: 404.
-    /// </summary>
+    /// <summary>El pedido visible para la sesión con su agregado completo, para modificarlo (con tracking). Ajeno o inexistente: 404.</summary>
     private async Task<Pedido> CargarAsync(Guid id, CancellationToken ct) =>
-        await Visibles().Include(p => p.Detalles).Include(p => p.Entrega).FirstOrDefaultAsync(p => p.Id == id, ct)
+        await Visibles().ConAgregado().FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NoEncontradoException("Pedido", id);
 
-    private Guid LocalDeLaSesion() =>
-        actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para trabajar con sus pedidos.");
+    private Guid LocalDeLaSesion() => PedidoConsultas.LocalDeLaSesion(actual);
 
-    /// <summary>
-    /// RN-23 (solo el local de la sesión) y RN-32 (sin pedidos.ver_todos, solo los propios). Lo ajeno responde 404:
-    /// ni siquiera se confirma que exista.
-    /// </summary>
-    private IQueryable<Pedido> Visibles()
-    {
-        var localId = LocalDeLaSesion();
-
-        // "pedidos.crear O pedidos.ver_todos": una policy exige un solo permiso, así que la O se resuelve aquí.
-        var verTodos = actual.TienePermiso(Permisos.PedidosVerTodos);
-        if (!verTodos && !actual.TienePermiso(Permisos.PedidosCrear))
-        {
-            throw new AccesoDenegadoException("Necesitas el permiso pedidos.crear o pedidos.ver_todos.");
-        }
-
-        var pedidos = db.Pedidos.Where(p => p.LocalId == localId);
-        if (!verTodos)
-        {
-            var yo = actual.Id;
-            pedidos = pedidos.Where(p => p.MeseroId == yo);
-        }
-
-        return pedidos;
-    }
+    /// <summary>RN-23 y RN-32 (ver PedidoConsultas.Visibles).</summary>
+    private IQueryable<Pedido> Visibles() => db.Pedidos.Visibles(actual);
 
     /// <summary>RN-27 (salón con mesa), RN-65 (del local y activa) y RN-64 (libre).</summary>
     private async Task ValidarMesaAsync(Guid localId, Guid? mesaId, CancellationToken ct)

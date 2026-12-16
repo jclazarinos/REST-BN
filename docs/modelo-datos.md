@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.4** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.5** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -266,6 +266,14 @@ monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferenci
 | metodo | varchar(20) | `Efectivo` / `Tarjeta` / `Yape` / `Plin` / `Transferencia` |
 | monto | numeric(10,2) | > 0 |
 | referencia | varchar(100) NULL | número de operación |
+
+🆕 v3.5 (2026-12-15, migración `AgregarCaja`), reglas de turnos, cuentas y pagos:
+- **Agregados:** `cuentas`, `cuenta_items` y `pagos` son parte del agregado `Pedido` (cambian solo a través de él; RN-73 los protege: dos cobros a la misma cuenta a la vez → 409). `turnos_caja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, así cerrar el turno mientras se guarda un cobro → 409 y el cuadre nunca omite un pago.
+- **Turnos:** `observaciones` varchar(300); CHECK `monto_inicial >= 0`; único parcial `ux_turnos_caja_cajero_abierto` (cajero_id) WHERE cerrado_en IS NULL (409); índice (local_id, creado_en). Al cerrar: esperado = monto_inicial + Σ pagos en **Efectivo** del turno; diferencia = declarado − esperado (snapshot).
+- **Cobrar:** solo un pedido `PorCobrar` (422). El pago va al turno abierto de quien cobra, en el local de la sesión (sin turno → 422). No supera el saldo de la cuenta (422); el vuelto no se guarda. Sin dividir, el primer pago crea la cuenta Unica. Con todas las cuentas `Pagada`, el pedido pasa a `Pagado` (cerrado_en) y la mesa queda libre.
+- **Dividir:** `PartesIguales` redondea a céntimos y el residuo va a la última cuenta; `PorItems` reparte cada plato no cancelado completo y prorratea el descuento. Mientras haya cuentas, el total queda congelado (no hay descuento ni se quitan platos: 422; se deshace con `DELETE …/division` si no hay pagos). Una cuenta de monto 0 nace `Pagada`.
+- **Con pagos, el pedido no se cancela** (422) y los pagos no se anulan en esta fase.
+- CHECKs: `cuentas.monto >= 0`, `cuenta_items.cantidad > 0`, `pagos.monto > 0`. `cuenta_items.pedido_detalle_id` Restrict; `pagos.cuenta_id` y `pagos.turno_caja_id` Restrict.
 
 ### 🆕 `series_comprobante`
 local_id FK · tipo (`NotaVenta`/`Boleta`/`Factura`) · serie varchar(4) **única** (`NV01`, `B001`, `F001`) ·

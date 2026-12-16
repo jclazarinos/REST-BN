@@ -69,6 +69,9 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
         // Los platos solo se tocan vía Pedido: EF escribe en el campo _detalles, no en la propiedad de solo lectura.
         builder.HasMany(p => p.Detalles).WithOne(d => d.Pedido).HasForeignKey(d => d.PedidoId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(p => p.Detalles).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Las cuentas (Caja) también son parte del agregado: la relación se configura en CuentaConfiguration.
+        builder.Navigation(p => p.Cuentas).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 

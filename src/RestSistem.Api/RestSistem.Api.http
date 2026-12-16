@@ -357,3 +357,62 @@ Content-Type: application/json
 {
   "motivo": "Cliente no contesta"
 }
+
+### ---------- Caja: turnos (caja.operar: Cajero; caja.ver_cierres: Administrador de local) ----------
+### Abrir mi turno con el sencillo de la caja (ya tengo uno abierto → 409)
+POST {{host}}/api/caja/turnos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "montoInicial": 100.00
+}
+
+### Mi turno: lo cobrado por método y el efectivo esperado hasta ahora
+GET {{host}}/api/caja/turnos/actual
+Authorization: Bearer {{token}}
+
+### Cerrar mi turno con lo contado (esperado = inicial + efectivo; diferencia = declarado − esperado)
+POST {{host}}/api/caja/turnos/actual/cerrar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "montoDeclarado": 245.50,
+  "observaciones": "Cierre del turno noche"
+}
+
+### Cierres del local (filtros: fecha de Lima, cajeroId, abiertos)
+GET {{host}}/api/caja/turnos?fecha=2026-12-15
+Authorization: Bearer {{token}}
+
+### ---------- Caja: cuentas y pagos de un pedido (PorCobrar) ----------
+### Cómo va el cobro: total, pagado, saldo y cada cuenta con sus pagos
+GET {{host}}/api/pedidos/pega-aqui-id-del-pedido/cuentas
+Authorization: Bearer {{token}}
+
+### Dividir (cuentas.dividir): Unica | PartesIguales (partes) | Montos (cuentas con monto) | PorItems (cuentas con items)
+PUT {{host}}/api/pedidos/pega-aqui-id-del-pedido/division
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "modo": "PartesIguales",
+  "partes": 3
+}
+
+### Deshacer la división (solo sin pagos) para cambiar el total
+DELETE {{host}}/api/pedidos/pega-aqui-id-del-pedido/division
+Authorization: Bearer {{token}}
+
+### Registrar un pago en mi turno (pagos.registrar). Sin dividir no hace falta "cuenta"; dividido, sí
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pagos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "cuenta": 1,
+  "metodo": "Yape",
+  "monto": 25.00,
+  "referencia": "OP-123456"
+}

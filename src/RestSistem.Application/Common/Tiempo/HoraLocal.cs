@@ -16,4 +16,11 @@ public static class HoraLocal
     /// <summary>Fecha de hoy en el restaurante, según el reloj inyectado (en los tests se puede fijar).</summary>
     public static DateOnly HoyEnLima(this TimeProvider reloj) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reloj.GetUtcNow(), Zona).DateTime);
+
+    /// <summary>
+    /// Las 00:00 de esa fecha en Lima, en UTC (las 05:00 UTC). Para filtrar por "día del restaurante" columnas que se
+    /// guardan en UTC, como creado_en: [InicioDelDiaUtc(f), InicioDelDiaUtc(f + 1 día)).
+    /// </summary>
+    public static DateTime InicioDelDiaUtc(DateOnly fecha) =>
+        TimeZoneInfo.ConvertTimeToUtc(fecha.ToDateTime(TimeOnly.MinValue), Zona);
 }

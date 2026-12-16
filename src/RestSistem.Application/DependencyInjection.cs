@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 
 using RestSistem.Application.Auth;
+using RestSistem.Application.Caja;
 using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Cocina;
@@ -42,6 +43,10 @@ public static class DependencyInjection
 
         // Delivery
         services.AddScoped<IDeliveryService, DeliveryService>();
+
+        // Caja
+        services.AddScoped<ITurnoService, TurnoService>();
+        services.AddScoped<ICobroService, CobroService>();
 
         return services;
     }
