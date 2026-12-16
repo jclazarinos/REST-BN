@@ -7,6 +7,7 @@ using RestSistem.Application.Categorias;
 using RestSistem.Application.Cocina;
 using RestSistem.Application.Comprobantes;
 using RestSistem.Application.Delivery;
+using RestSistem.Application.Documentos;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
@@ -52,6 +53,10 @@ public static class DependencyInjection
         // Comprobantes
         services.AddScoped<ISerieService, SerieService>();
         services.AddScoped<IComprobanteService, ComprobanteService>();
+
+        // Consulta DNI/RUC: el endpoint usa la interfaz y la emisión de comprobantes la clase (para autocompletar).
+        services.AddScoped<ConsultaDocumentoService>();
+        services.AddScoped<IConsultaDocumentoService>(sp => sp.GetRequiredService<ConsultaDocumentoService>());
 
         return services;
     }

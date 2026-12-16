@@ -47,6 +47,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<ComprobanteDetalle> ComprobanteDetalles => Set<ComprobanteDetalle>();
     public DbSet<ComprobanteEnvio> ComprobanteEnvios => Set<ComprobanteEnvio>();
 
+    // Servicios externos
+    public DbSet<DocumentoConsultado> DocumentosConsultados => Set<DocumentoConsultado>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.

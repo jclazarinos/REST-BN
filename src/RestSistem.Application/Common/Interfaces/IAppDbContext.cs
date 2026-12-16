@@ -45,5 +45,8 @@ public interface IAppDbContext
     DbSet<ComprobanteDetalle> ComprobanteDetalles { get; }
     DbSet<ComprobanteEnvio> ComprobanteEnvios { get; }
 
+    // Servicios externos
+    DbSet<DocumentoConsultado> DocumentosConsultados { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

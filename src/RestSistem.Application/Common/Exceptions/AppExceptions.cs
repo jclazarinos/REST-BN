@@ -22,3 +22,6 @@ public sealed class AccesoDenegadoException(string mensaje) : AppException(mensa
 
 /// <summary>422: la petición es válida en forma pero viola una regla de negocio.</summary>
 public sealed class ReglaNegocioException(string mensaje) : AppException(mensaje);
+
+/// <summary>503: un servicio externo (consulta DNI/RUC) no respondió y no hay con qué reemplazarlo; se puede reintentar.</summary>
+public sealed class ServicioNoDisponibleException(string mensaje) : AppException(mensaje);

@@ -461,3 +461,12 @@ Content-Type: application/json
 {
   "motivo": "Error en el RUC del cliente"
 }
+
+### ---------- Consulta DNI/RUC (comprobantes.emitir) ----------
+### RUC (con su dígito verificador; si no, 400). La segunda vez sale de la caché (desdeCache = true)
+GET {{host}}/api/documentos/RUC/20131312955
+Authorization: Bearer {{token}}
+
+### DNI: solo el nombre. Con la consulta falsa, el DNI 00000000 no existe (404)
+GET {{host}}/api/documentos/DNI/45678912
+Authorization: Bearer {{token}}

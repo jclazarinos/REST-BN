@@ -27,6 +27,7 @@ internal sealed class ManejadorExcepciones(
             AccesoDenegadoException e => (StatusCodes.Status403Forbidden, "Acceso denegado", e.Message),
             ReglaNegocioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
             ReglaDominioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
+            ServicioNoDisponibleException e => (StatusCodes.Status503ServiceUnavailable, "Servicio no disponible", e.Message),
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
                 (StatusCodes.Status409Conflict, "Conflicto", "El registro ya existe."),
             _ => (StatusCodes.Status500InternalServerError, "Error interno", "Ocurrió un error inesperado."),

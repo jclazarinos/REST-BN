@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.6** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.7** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -342,6 +342,15 @@ Sirve para depurar rechazos y reintentar sin perder la historia.
 | consultado_en | timestamptz | se vuelve a consultar si tiene más de N días (RUC) |
 
 Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda **solo** lo necesario para emitir comprobantes (Ley 29733 de protección de datos personales).
+
+🆕 v3.7 (2026-12-15, migración `AgregarDocumentosConsultados`), reglas:
+- Único `ux_documentos_consultados_documento (tipo_doc, numero)`; CHECK `tipo_doc IN ('DNI','RUC')`. Sin FK: la caché es global (sirve a todos los locales).
+- **Vigencia** (configurable en `ConsultaDocumentos`): DNI 365 días, RUC 7 días. Vencida, se vuelve a consultar y se actualiza la misma fila.
+- **Upsert atómico** (`INSERT … ON CONFLICT (tipo_doc, numero) DO UPDATE`): dos consultas simultáneas del mismo documento no chocan; se conservan `id` y `creado_en`.
+- **Datos mínimos:** de un DNI solo el nombre (sin dirección, estado ni condición). Un RUC se valida con su dígito verificador (módulo 11) antes de consultar.
+- **Proveedor caído:** se devuelve la consulta vencida marcada `desactualizado`; sin nada guardado, 503. Un documento que no existe (404) no se guarda.
+- **Al emitir** con DNI o RUC y sin nombre (o una factura sin dirección), se autocompleta desde la consulta, ANTES de la transacción del correlativo. DNI inexistente sin nombre: 422; consulta caída: se sigue sin completar y decide la regla del comprobante.
+- Implementación actual: `ConsultaDocumentosFalsa` (`ConsultaDocumentos:Proveedor = Falso`).
 
 ---
 

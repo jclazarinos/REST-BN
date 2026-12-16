@@ -430,6 +430,70 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.DocumentoConsultado", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("Condicion")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("condicion");
+
+                    b.Property<DateTime>("ConsultadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consultado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Direccion")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("direccion");
+
+                    b.Property<string>("Estado")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("numero");
+
+                    b.Property<string>("TipoDoc")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("tipo_doc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_documentos_consultados");
+
+                    b.HasIndex("TipoDoc", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ux_documentos_consultados_documento");
+
+                    b.ToTable("documentos_consultados", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_documentos_consultados_tipo_doc", "tipo_doc IN ('DNI', 'RUC')");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Entrega", b =>
                 {
                     b.Property<Guid>("Id")

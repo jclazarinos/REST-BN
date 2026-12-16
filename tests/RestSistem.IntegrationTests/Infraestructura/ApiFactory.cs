@@ -38,7 +38,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         // SUNAT programable por local en lugar de FacturacionFalsa (ver SunatDePrueba).
         builder.ConfigureTestServices(s => s.AddSingleton<IFacturacionElectronica>(Sunat));
+
+        // Consulta DNI/RUC programable por número en lugar de ConsultaDocumentosFalsa (ver ConsultaDocumentosDePrueba).
+        builder.ConfigureTestServices(s => s.AddSingleton<IConsultaDocumentos>(Documentos));
     }
+
+    /// <summary>La consulta DNI/RUC que usa la API en los tests: se programa por número y cuenta las llamadas.</summary>
+    public ConsultaDocumentosDePrueba Documentos { get; } = new();
 
     /// <summary>El SUNAT que usa la API en los tests: se programa por local para rechazar o no responder.</summary>
     public SunatDePrueba Sunat { get; } = new();

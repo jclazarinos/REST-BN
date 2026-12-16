@@ -86,8 +86,8 @@ public sealed record ComprobanteDto(
     IReadOnlyList<EnvioSunatDto> Envios);
 
 /// <summary>
-/// CU-33. El formato del documento es de forma (400): DNI 8 dígitos, RUC 11 (empieza con 10, 15, 17 o 20), CE hasta 12
-/// letras o dígitos; sin documento no se envía número. Una Factura sin documento también es 400. Que una Factura tenga
+/// CU-33. El formato del documento es de forma (400): DNI 8 dígitos, RUC 11 con su dígito verificador (RN-92), CE hasta
+/// 12 letras o dígitos; sin documento no se envía número. Con DNI o RUC y sin nombre, el servicio lo autocompleta (RN-93). Una Factura sin documento también es 400. Que una Factura tenga
 /// DNI, o una boleta de S/ 700 vaya sin documento, son reglas de negocio (RN-46, RN-88: 422).
 /// </summary>
 public sealed partial record EmitirComprobanteRequest : IValidatableObject
@@ -112,8 +112,8 @@ public sealed partial record EmitirComprobanteRequest : IValidatableObject
         var valido = ClienteTipoDoc switch
         {
             TipoDocumentoCliente.Ninguno => string.IsNullOrEmpty(numero),
-            TipoDocumentoCliente.DNI => numero is not null && Dni().IsMatch(numero),
-            TipoDocumentoCliente.RUC => numero is not null && Ruc().IsMatch(numero),
+            TipoDocumentoCliente.DNI => FormatoDocumento.DniValido(numero),
+            TipoDocumentoCliente.RUC => FormatoDocumento.RucValido(numero),
             TipoDocumentoCliente.CE => numero is not null && Ce().IsMatch(numero),
             _ => false,
         };
@@ -129,12 +129,6 @@ public sealed partial record EmitirComprobanteRequest : IValidatableObject
             yield return new ValidationResult("Una factura exige el RUC del cliente.", [nameof(ClienteTipoDoc)]);
         }
     }
-
-    [GeneratedRegex(@"^\d{8}$")]
-    private static partial Regex Dni();
-
-    [GeneratedRegex(@"^(10|15|17|20)\d{9}$")]
-    private static partial Regex Ruc();
 
     [GeneratedRegex("^[A-Za-z0-9]{1,12}$")]
     private static partial Regex Ce();

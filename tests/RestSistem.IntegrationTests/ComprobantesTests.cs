@@ -250,7 +250,7 @@ public sealed class ComprobantesTests(ApiFactory api)
             new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "123", clienteNombre = "X" })).StatusCode);
 
         var factura = await EmitirOkAsync(e.Cajero, pedido.Id,
-            new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456789", clienteNombre = "Empresa SAC", clienteDireccion = "Av. Lima 1" });
+            new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456786", clienteNombre = "Empresa SAC", clienteDireccion = "Av. Lima 1" });
         Assert.Equal($"{e.SerieFactura}-1", factura.Numero);
         Assert.Equal("Empresa SAC", factura.ClienteNombre);
     }
@@ -266,7 +266,7 @@ public sealed class ComprobantesTests(ApiFactory api)
 
         // La regla falló DENTRO de la transacción del correlativo: el número se revirtió (RN-47).
         var factura = await EmitirOkAsync(e.Cajero, pedido.Id,
-            new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456789", clienteNombre = "Empresa SAC" });
+            new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456786", clienteNombre = "Empresa SAC" });
         Assert.Equal(1, factura.Correlativo);
     }
 
@@ -484,5 +484,82 @@ public sealed class ComprobantesTests(ApiFactory api)
 
         Assert.Equal(HttpStatusCode.BadRequest, (await e.Cajero.GetAsync($"{Ruta}?numero=B1")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await e.Mesero.GetAsync(Ruta)).StatusCode);
+    }
+
+    // ---------- RN-92 y RN-93: verificador del RUC y autocompletar el cliente ----------
+
+    [Fact]
+    public async Task Emitir_factura_solo_con_RUC_autocompleta_nombre_y_direccion()
+    {
+        var e = await PrepararAsync();
+        var ruc = ConsultaDocumentosDePrueba.NuevoRuc();
+        var pedido = await PagadoAsync(e, e.Lomo);
+
+        var factura = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = ruc });
+
+        Assert.Equal($"EMPRESA {ruc} S.A.C.", factura.ClienteNombre);
+        Assert.Equal("AV. DE PRUEBA 123, LIMA", factura.ClienteDireccion);
+        Assert.Equal(1, api.Documentos.LlamadasA(ruc));
+    }
+
+    [Fact]
+    public async Task Emitir_con_nombre_propio_no_consulta()
+    {
+        var e = await PrepararAsync();
+        var dni = ConsultaDocumentosDePrueba.NuevoDni();
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "Boleta", clienteTipoDoc = "DNI", clienteNumDoc = dni, clienteNombre = "Ana" });
+
+        Assert.Equal("Ana", boleta.ClienteNombre); // lo que envía el cajero manda
+        Assert.Equal(0, api.Documentos.LlamadasA(dni));
+    }
+
+    [Fact]
+    public async Task Emitir_con_DNI_inexistente_sin_nombre_422()
+    {
+        var e = await PrepararAsync();
+        var dni = ConsultaDocumentosDePrueba.NuevoDni();
+        api.Documentos.NoExiste(dni);
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+
+        var resp = await EmitirAsync(e.Cajero, pedido.Id, new { tipo = "Boleta", clienteTipoDoc = "DNI", clienteNumDoc = dni });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Boleta_con_DNI_y_consulta_caida_se_emite_sin_nombre()
+    {
+        var e = await PrepararAsync();
+        var dni = ConsultaDocumentosDePrueba.NuevoDni();
+        api.Documentos.SinRespuesta(dni);
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+
+        // Un servicio externo caído no frena la venta: una boleta pequeña puede ir sin nombre.
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "Boleta", clienteTipoDoc = "DNI", clienteNumDoc = dni });
+        Assert.Null(boleta.ClienteNombre);
+        Assert.Equal(dni, boleta.ClienteNumDoc);
+    }
+
+    [Fact]
+    public async Task Factura_a_ruc_no_habido_se_emite()
+    {
+        var e = await PrepararAsync();
+        var ruc = ConsultaDocumentosDePrueba.NuevoRuc();
+        api.Documentos.Responder(ruc, new DatosDocumento("EMPRESA NO HABIDA SAC", "AV. 9", "ACTIVO", "NO HABIDO"));
+        var pedido = await PagadoAsync(e, e.Lomo);
+
+        var factura = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = ruc });
+        Assert.Equal("EMPRESA NO HABIDA SAC", factura.ClienteNombre); // RN-52: se avisa al consultar, no se bloquea
+    }
+
+    [Fact]
+    public async Task Emitir_factura_con_ruc_invalido_400()
+    {
+        var e = await PrepararAsync();
+        var pedido = await PagadoAsync(e, e.Lomo);
+        var resp = await EmitirAsync(e.Cajero, pedido.Id,
+            new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456789", clienteNombre = "Empresa SAC" });
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 }

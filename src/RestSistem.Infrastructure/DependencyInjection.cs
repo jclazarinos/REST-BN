@@ -6,6 +6,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 using RestSistem.Application.Common.Interfaces;
+using RestSistem.Domain.Entities;
+using RestSistem.Infrastructure.Documentos;
 using RestSistem.Infrastructure.Persistence;
 using RestSistem.Infrastructure.Sunat;
 using RestSistem.Infrastructure.Seguridad;
@@ -39,6 +41,22 @@ public static class DependencyInjection
                 ? new FacturacionFalsa(sunat)
                 : throw new InvalidOperationException($"El proveedor SUNAT \"{sunat.Value.Proveedor}\" no está implementado.");
         });
+
+        // --- Consulta DNI/RUC (RN-51): por ahora solo la consulta falsa; el proveedor real se elegirá después ---
+        services.AddOptions<ConsultaDocumentosOptions>().BindConfiguration(ConsultaDocumentosOptions.Seccion);
+        services.AddSingleton<IConsultaDocumentos>(sp =>
+        {
+            var opciones = sp.GetRequiredService<IOptions<ConsultaDocumentosOptions>>().Value;
+            return opciones.Proveedor == ConsultaDocumentosOptions.ProveedorFalso
+                ? new ConsultaDocumentosFalsa()
+                : throw new InvalidOperationException($"El proveedor de consulta DNI/RUC \"{opciones.Proveedor}\" no está implementado.");
+        });
+        services.AddSingleton(sp =>
+        {
+            var opciones = sp.GetRequiredService<IOptions<ConsultaDocumentosOptions>>().Value;
+            return new VigenciaCache(opciones.DiasVigenciaDni, opciones.DiasVigenciaRuc);
+        });
+        services.AddScoped<ICacheDocumentos, CacheDocumentos>();
 
         // --- Seguridad ---
         services.AddOptions<JwtOptions>()

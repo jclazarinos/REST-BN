@@ -4,6 +4,7 @@ using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Common.Tiempo;
+using RestSistem.Application.Documentos;
 using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Comprobantes;
@@ -28,6 +29,7 @@ internal sealed class ComprobanteService(
     IUsuarioActual actual,
     INumeradorComprobantes numerador,
     IFacturacionElectronica sunat,
+    ConsultaDocumentoService documentos,
     TimeProvider reloj) : IComprobanteService
 {
     public const string PorConsumo = "Por consumo";
@@ -76,7 +78,9 @@ internal sealed class ComprobanteService(
         };
 
         var tipo = request.Tipo!.Value;
-        var cliente = new DatosCliente(request.ClienteTipoDoc, request.ClienteNumDoc, request.ClienteNombre, request.ClienteDireccion);
+
+        // RN-93: ANTES de la transacción del correlativo (un servicio externo nunca va dentro de ella).
+        var cliente = await CompletarClienteAsync(tipo, request, ct);
 
         var comprobante = await numerador.EmitirAsync(localId, tipo,
                 (serie, correlativo) => Comprobante.Emitir(localId, cuenta.Id, tipo, serie, correlativo, cliente, lineas, cuenta.Monto),
@@ -191,6 +195,40 @@ internal sealed class ComprobanteService(
                 c.Id, c.Tipo, c.Serie + "-" + c.Correlativo.ToString(), c.ClienteTipoDoc, c.ClienteNumDoc, c.ClienteNombre,
                 c.Total, c.Estado, c.EstadoSunat, c.CreadoEn))
             .PaginarAsync(query, ct);
+    }
+
+    // ---------- Cliente (RN-93) ----------
+
+    /// <summary>
+    /// RN-93: con DNI o RUC y sin nombre (o una factura sin dirección), se completa con la consulta (caché primero, RN-51).
+    /// Lo que envía el cajero manda: si ya trae el nombre (y, en factura, la dirección), no se consulta. Si el documento
+    /// no existe y falta el nombre: 422. Si el proveedor no responde, se sigue sin completar y la entidad decide (una
+    /// boleta pequeña puede ir sin nombre; una factura no, RN-46): un servicio externo caído no frena la venta.
+    /// </summary>
+    private async Task<DatosCliente> CompletarClienteAsync(TipoComprobante tipo, EmitirComprobanteRequest request, CancellationToken ct)
+    {
+        var cliente = new DatosCliente(request.ClienteTipoDoc, request.ClienteNumDoc?.Trim(), request.ClienteNombre, request.ClienteDireccion);
+        var faltaNombre = string.IsNullOrWhiteSpace(cliente.Nombre);
+        var faltaDireccion = tipo == TipoComprobante.Factura && string.IsNullOrWhiteSpace(cliente.Direccion);
+        if (cliente.Tipo is not (TipoDocumentoCliente.DNI or TipoDocumentoCliente.RUC) || (!faltaNombre && !faltaDireccion))
+        {
+            return cliente;
+        }
+
+        var consulta = await documentos.BuscarAsync(cliente.Tipo, cliente.NumDoc!, ct);
+        if (consulta.Resultado == ResultadoConsultaTipo.NoExiste && faltaNombre)
+        {
+            throw new ReglaNegocioException(
+                $"El {cliente.Tipo} {cliente.NumDoc} no existe: revisa el número o indica el nombre del cliente.");
+        }
+
+        return consulta.Documento is { } documento
+            ? cliente with
+            {
+                Nombre = faltaNombre ? documento.Nombre : cliente.Nombre,
+                Direccion = faltaDireccion ? documento.Direccion : cliente.Direccion,
+            }
+            : cliente;
     }
 
     // ---------- SUNAT ----------
