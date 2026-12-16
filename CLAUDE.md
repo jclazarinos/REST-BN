@@ -79,6 +79,7 @@ Salón y pedidos (mesas, tomar pedido, platos, ver, pedir cuenta, cancelar, desc
 Delivery (`/api/delivery`: registrar, panel, corregir, despachar, entregado o fallido) y Caja (`/api/caja/turnos`: abrir, mi turno, cerrar
 con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas) y Comprobantes
 (series por local, emitir nota de venta/boleta/factura con correlativo sin huecos, SUNAT detrás de `IFacturacionElectronica` con `FacturacionFalsa`, anular, reenviar)
-y DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir).
-Pendientes, en este orden: Reportes → proveedores reales de SUNAT y de DNI/RUC (decisión fuera del código).
+DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
+y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
+Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

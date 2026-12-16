@@ -12,6 +12,7 @@ using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
 using RestSistem.Application.Productos;
+using RestSistem.Application.Reportes;
 using RestSistem.Application.Roles;
 using RestSistem.Application.Usuarios;
 
@@ -57,6 +58,9 @@ public static class DependencyInjection
         // Consulta DNI/RUC: el endpoint usa la interfaz y la emisión de comprobantes la clase (para autocompletar).
         services.AddScoped<ConsultaDocumentoService>();
         services.AddScoped<IConsultaDocumentoService>(sp => sp.GetRequiredService<ConsultaDocumentoService>());
+
+        // Reportes (solo lectura)
+        services.AddScoped<IReporteService, ReporteService>();
 
         return services;
     }

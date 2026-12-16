@@ -470,3 +470,16 @@ Authorization: Bearer {{token}}
 ### DNI: solo el nombre. Con la consulta falsa, el DNI 00000000 no existe (404)
 GET {{host}}/api/documentos/DNI/45678912
 Authorization: Bearer {{token}}
+
+### ---------- Reportes (reportes.ver: Administrador de local). Fechas de Lima, máximo 92 días; sin fechas, hoy ----------
+### Resumen: total, pedidos, ticket promedio, bruto, descuentos, cancelados y por día, tipo y método de pago
+GET {{host}}/api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31
+Authorization: Bearer {{token}}
+
+### Productos más vendidos por importe bruto (top 1–100)
+GET {{host}}/api/reportes/productos?desde=2026-12-01&hasta=2026-12-31&top=10
+Authorization: Bearer {{token}}
+
+### Ventas por mesero
+GET {{host}}/api/reportes/meseros?desde=2026-12-01&hasta=2026-12-31
+Authorization: Bearer {{token}}
