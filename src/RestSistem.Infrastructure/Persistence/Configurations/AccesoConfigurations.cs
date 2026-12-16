@@ -9,11 +9,15 @@ internal sealed class RolConfiguration : IEntityTypeConfiguration<Rol>
 {
     public void Configure(EntityTypeBuilder<Rol> builder)
     {
-        builder.ToTable("roles");
+        // RN-112: el código es solo de los roles base.
+        builder.ToTable("roles", t => t.HasCheckConstraint("ck_roles_codigo_sistema", "codigo IS NULL OR es_sistema"));
 
         builder.Property(r => r.Nombre).HasMaxLength(Rol.NombreMaxLength).IsRequired();
         builder.HasIndex(r => r.Nombre).IsUnique();
         builder.Property(r => r.Descripcion).HasMaxLength(Rol.DescripcionMaxLength);
+
+        builder.Property(r => r.Codigo).HasMaxLength(Rol.CodigoMaxLength);
+        builder.HasIndex(r => r.Codigo).IsUnique().HasFilter("codigo IS NOT NULL").HasDatabaseName("ux_roles_codigo");
     }
 }
 

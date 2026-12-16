@@ -10,12 +10,16 @@ namespace RestSistem.Application.Roles;
 
 public sealed record PermisoDto(string Codigo, string Modulo, string Descripcion);
 
-/// <summary>Un rol con sus permisos. Asignaciones = cuántas personas lo tienen en algún local.</summary>
+/// <summary>
+/// Un rol con sus permisos. Asignaciones = cuántas personas lo tienen en algún local. Codigo: la identidad estable de un
+/// rol base ("cajero"), aunque lo renombren; null en los roles propios (RN-112).
+/// </summary>
 public sealed record RolDto(
     Guid Id,
     string Nombre,
     string? Descripcion,
     bool EsSistema,
+    string? Codigo,
     IReadOnlyList<string> Permisos,
     int Asignaciones);
 
@@ -139,6 +143,7 @@ internal sealed class RolService(IAppDbContext db) : IRolService
             r.Nombre,
             r.Descripcion,
             r.EsSistema,
+            r.Codigo,
             r.Permisos.Select(rp => rp.Permiso.Codigo).OrderBy(c => c).ToList(),
             db.UsuarioLocales.Count(ul => ul.RolId == r.Id)));
 }

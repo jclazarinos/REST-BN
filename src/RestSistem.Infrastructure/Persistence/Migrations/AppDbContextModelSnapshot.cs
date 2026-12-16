@@ -1424,6 +1424,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("actualizado_en");
 
+                    b.Property<string>("Codigo")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("codigo");
+
                     b.Property<DateTime>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
@@ -1446,11 +1451,19 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_roles");
 
+                    b.HasIndex("Codigo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_roles_codigo")
+                        .HasFilter("codigo IS NOT NULL");
+
                     b.HasIndex("Nombre")
                         .IsUnique()
                         .HasDatabaseName("ix_roles_nombre");
 
-                    b.ToTable("roles", (string)null);
+                    b.ToTable("roles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_roles_codigo_sistema", "codigo IS NULL OR es_sistema");
+                        });
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RolPermiso", b =>

@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v4.0** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v4.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -88,7 +88,10 @@ usuario_id FK→usuarios (Cascade), token_hash varchar(64) único, expira_en, re
 🆕 `local_id` FK→locales NULL: el local elegido en esa sesión.
 
 ### 🆕 `roles`
-nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean (los roles base no se pueden borrar).
+nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean (los roles base no se pueden borrar) ·
+codigo varchar(50) NULL (v4.1, migración `AgregarCodigoRolBase`): identidad **estable** de un rol base (`administrador_local`,
+`mesero`, `cocinero`, `cajero`), porque los dueños pueden renombrarlos. Único parcial `ux_roles_codigo`; CHECK
+`ck_roles_codigo_sistema` (solo en roles `es_sistema`). La API no lo edita; `RolDto` lo muestra.
 
 ### 🆕 `permisos` (catálogo fijo, sembrado desde el código)
 codigo varchar(60) único · modulo varchar(40) · descripcion varchar(200).
@@ -97,7 +100,13 @@ Catálogo inicial: `locales.gestionar`, `usuarios.gestionar`, `roles.gestionar`,
 `carta.gestionar` (crear productos, elegir en qué sedes se muestran y a qué precio), `carta.disponibilidad` (marcar "agotado hoy" en su local),
 `mesas.gestionar`, `pedidos.crear`, `pedidos.ver_todos`, `pedidos.cancelar`, `pedidos.aplicar_descuento`,
 `cocina.ver`, `cocina.actualizar`, `delivery.gestionar`, `caja.operar`, `caja.ver_cierres`, `pagos.registrar`, `cuentas.dividir`,
-`comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`.
+`comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`. Fase 2: `clientes.gestionar`, `promociones.gestionar`,
+`promociones.aplicar`, `reservas.gestionar`.
+
+**Siembra (RN-14 y RN-112):** en cada arranque, la tabla `permisos` se sincroniza con `Permisos.Catalogo`. Los roles base solo
+se crean si no hay roles, **pero** un permiso que aparece por primera vez se agrega, en ese mismo arranque y **una sola vez**, a
+los roles base (por `codigo`) que lo traen en `SemillaSeguridad.RolesBase`. Si después un dueño se lo quita, queda quitado. Los
+roles propios nunca reciben permisos solos. Un rol base sin `codigo` (renombrado antes de la migración) se avisa en el log.
 
 ### 🆕 `rol_permisos`
 rol_id FK (Cascade) + permiso_id FK (Cascade). **PK compuesta** (rol_id, permiso_id).
