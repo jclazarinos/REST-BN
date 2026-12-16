@@ -587,3 +587,35 @@ Content-Type: application/json
 ### Quitar la promoción (descuento 0)
 DELETE {{host}}/api/pedidos/{{pedidoId}}/promocion
 Authorization: Bearer {{token}}
+
+### ---------- Reservas (reservas.gestionar: Administrador de local y Cajero). Fecha y hora de Lima ----------
+### Agenda del día (sin fecha: hoy). Filtros: estado, mesaId
+GET {{host}}/api/reservas?fecha=2026-12-20
+Authorization: Bearer {{token}}
+
+### Reservar (la sede debe tener reservas habilitadas). Mesa y duración opcionales (por defecto 120 min)
+@mesaId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/reservas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "clienteId": "{{clienteId}}",
+  "fecha": "2026-12-20",
+  "hora": "20:30",
+  "personas": 4,
+  "mesaId": "{{mesaId}}",
+  "nota": "Cumpleaños"
+}
+
+### Confirmar · cancelar {motivo?} · no-asistio (solo pasada la hora)
+@reservaId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/reservas/{{reservaId}}/confirmar
+Authorization: Bearer {{token}}
+
+### Llegada: abre el pedido de salón en la mesa con el cliente (exige también pedidos.crear). Sin mesa: indica mesaId
+POST {{host}}/api/reservas/{{reservaId}}/llegada
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{}

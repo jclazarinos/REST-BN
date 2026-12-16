@@ -15,6 +15,7 @@ using RestSistem.Application.Pedidos;
 using RestSistem.Application.Productos;
 using RestSistem.Application.Promociones;
 using RestSistem.Application.Reportes;
+using RestSistem.Application.Reservas;
 using RestSistem.Application.Roles;
 using RestSistem.Application.Usuarios;
 
@@ -64,10 +65,11 @@ public static class DependencyInjection
         // Reportes (solo lectura)
         services.AddScoped<IReporteService, ReporteService>();
 
-        // Clientes y promociones (Fase 2)
+        // Clientes, promociones y reservas (Fase 2)
         services.AddScoped<IClienteService, ClienteService>();
         services.AddScoped<IPromocionService, PromocionService>();
         services.AddScoped<IPedidoPromocionService, PedidoPromocionService>();
+        services.AddScoped<IReservaService, ReservaService>();
 
         return services;
     }

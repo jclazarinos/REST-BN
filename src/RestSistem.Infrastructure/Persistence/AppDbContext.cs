@@ -51,10 +51,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // Servicios externos
     public DbSet<DocumentoConsultado> DocumentosConsultados => Set<DocumentoConsultado>();
 
-    // Fase 2: clientes y promociones
+    // Fase 2: clientes, promociones y reservas
     public DbSet<Cliente> Clientes => Set<Cliente>();
     public DbSet<Promocion> Promociones => Set<Promocion>();
     public DbSet<PromocionLocal> PromocionLocales => Set<PromocionLocal>();
+    public DbSet<Reserva> Reservas => Set<Reserva>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,6 +97,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-54 y RN-100: dos personas registraron a la vez el mismo documento, o vincularon el mismo usuario.
         [ClienteConfiguration.IndiceDocumento] = "Ya hay un cliente registrado con ese documento.",
         [ClienteConfiguration.IndiceUsuario] = "Ese usuario ya está vinculado a otro colaborador.",
+
+        // RN-108: dos reservas activas de la misma mesa se cruzan (restricción de exclusión, no índice único).
+        [ReservaConfiguration.ExclusionMesaHorario] = "La mesa ya está reservada en ese horario.",
     };
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -121,16 +125,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         {
             return await base.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex)
         {
-            // RN-73: otro guardó el pedido entre nuestra lectura y este guardado. No se guardó nada (todo va en una
-            // transacción): hay que recargar y volver a decidir con los datos actuales.
+            // RN-73 (y RN-86, RN-109): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
+            // una transacción): hay que recargar y volver a decidir con los datos actuales.
+            var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva" : "este pedido";
             throw new ConflictoException(
-                "Otra persona modificó este pedido al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
+                $"Otra persona modificó {que} al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
-            SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } indice,
+            SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ExclusionViolation, ConstraintName: { } indice,
         } && MensajesDeIndicesUnicos.TryGetValue(indice, out var mensaje))
         {
             throw new ConflictoException(mensaje);

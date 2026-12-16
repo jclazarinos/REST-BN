@@ -94,9 +94,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Task<Guid> LocalPrincipalIdAsync() =>
         ConDbAsync(db => db.Locales.Where(l => l.Nombre == "Local principal").Select(l => l.Id).SingleAsync());
 
-    public Task<Guid> CrearLocalAsync(bool deliveryHabilitado = false) => ConDbAsync(async db =>
+    public Task<Guid> CrearLocalAsync(bool deliveryHabilitado = false, bool reservasHabilitadas = false) => ConDbAsync(async db =>
     {
-        var local = new Local { Nombre = Json.Unico("Local"), Direccion = "Av. Pruebas 123", DeliveryHabilitado = deliveryHabilitado };
+        var local = new Local
+        {
+            Nombre = Json.Unico("Local"),
+            Direccion = "Av. Pruebas 123",
+            DeliveryHabilitado = deliveryHabilitado,
+            ReservasHabilitadas = reservasHabilitadas,
+        };
         db.Locales.Add(local);
         await db.SaveChangesAsync();
         return local.Id;

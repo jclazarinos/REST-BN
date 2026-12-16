@@ -58,6 +58,17 @@ public static class DependencyInjection
         });
         services.AddScoped<ICacheDocumentos, CacheDocumentos>();
 
+        // --- Reservas (RN-108): duración por defecto ---
+        services.AddOptions<ReservasOptions>().BindConfiguration(ReservasOptions.Seccion);
+        services.AddSingleton(sp =>
+        {
+            var minutos = sp.GetRequiredService<IOptions<ReservasOptions>>().Value.DuracionMinutos;
+            return minutos is >= Reserva.DuracionMinima and <= Reserva.DuracionMaxima
+                ? new ConfiguracionReservas(minutos)
+                : throw new InvalidOperationException(
+                    $"Reservas:DuracionMinutos debe estar entre {Reserva.DuracionMinima} y {Reserva.DuracionMaxima}.");
+        });
+
         // --- Seguridad ---
         services.AddOptions<JwtOptions>()
             .BindConfiguration(JwtOptions.Seccion)

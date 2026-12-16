@@ -1323,6 +1323,97 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Reserva", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("ClienteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cliente_id");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTime>("Fin")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fin");
+
+                    b.Property<DateTime>("Inicio")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("inicio");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<Guid?>("MesaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mesa_id");
+
+                    b.Property<string>("MotivoCancelacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_cancelacion");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nota");
+
+                    b.Property<Guid?>("PedidoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_id");
+
+                    b.Property<int>("Personas")
+                        .HasColumnType("integer")
+                        .HasColumnName("personas");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reservas");
+
+                    b.HasIndex("ClienteId")
+                        .HasDatabaseName("ix_reservas_cliente_id");
+
+                    b.HasIndex("MesaId")
+                        .HasDatabaseName("ix_reservas_mesa_id");
+
+                    b.HasIndex("PedidoId")
+                        .HasDatabaseName("ix_reservas_pedido_id");
+
+                    b.HasIndex("LocalId", "Inicio")
+                        .HasDatabaseName("ix_reservas_local_id_inicio");
+
+                    b.ToTable("reservas", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_reservas_atendida_con_pedido", "(estado = 'Atendida') = (pedido_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_reservas_motivo", "motivo_cancelacion IS NULL OR estado = 'Cancelada'");
+
+                            t.HasCheckConstraint("ck_reservas_personas", "personas BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("ck_reservas_rango", "fin > inicio");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Rol", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1831,7 +1922,7 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RestSistem.Domain.Entities.PromocionLocal", b =>
                 {
-                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
                         .WithMany()
                         .HasForeignKey("LocalId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -1844,6 +1935,8 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_promocion_locales_promociones_promocion_id");
+
+                    b.Navigation("Local");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -1864,6 +1957,39 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Local");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Reserva", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Cliente", "Cliente")
+                        .WithMany()
+                        .HasForeignKey("ClienteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reservas_clientes_cliente_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reservas_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Mesa", "Mesa")
+                        .WithMany()
+                        .HasForeignKey("MesaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_reservas_mesas_mesa_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Pedido", null)
+                        .WithMany()
+                        .HasForeignKey("PedidoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_reservas_pedidos_pedido_id");
+
+                    b.Navigation("Cliente");
+
+                    b.Navigation("Mesa");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RolPermiso", b =>

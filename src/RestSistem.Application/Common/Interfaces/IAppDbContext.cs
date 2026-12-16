@@ -48,10 +48,11 @@ public interface IAppDbContext
     // Servicios externos
     DbSet<DocumentoConsultado> DocumentosConsultados { get; }
 
-    // Fase 2: clientes y promociones
+    // Fase 2: clientes, promociones y reservas
     DbSet<Cliente> Clientes { get; }
     DbSet<Promocion> Promociones { get; }
     DbSet<PromocionLocal> PromocionLocales { get; }
+    DbSet<Reserva> Reservas { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

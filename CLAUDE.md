@@ -84,6 +84,9 @@ y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Paga
 Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
 para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza) y Promociones (`/api/promociones` con
 `promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público; `PUT /api/pedidos/{id}/cliente` y
-`/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él). Sigue Reservas.
+`/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él) y Reservas
+(`/api/reservas` con `reservas.gestionar`: agenda del día en hora de Lima, confirmar, cancelar, no asistió y llegada, que abre el pedido de
+salón con el cliente; una mesa no tiene dos reservas activas que se crucen: restricción de exclusión `ex_reservas_mesa_horario` con
+`btree_gist`, escrita a mano en la migración y traducida a 409 en `AppDbContext`).
 Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

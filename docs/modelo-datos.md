@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.9** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v4.0** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -397,9 +397,29 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   - La promoción **calcula** `pedidos.descuento` (RN-104: una sola rebaja; un descuento manual quita la promoción). Por eso cuentas, comprobantes y reportes no cambian.
   - Porcentaje: se recalcula al agregar o quitar platos (redondeo a 2 decimales, mitad hacia arriba). Monto fijo: tope en el subtotal.
   - `comprobantes.cliente_id` **no** se agrega: se llega por comprobante → cuenta → pedido → cliente.
-- `reservas`: local_id, cliente_id, mesa_id NULL, fecha_hora, personas, estado (`Pendiente`/`Confirmada`/`Atendida`/`Cancelada`/`NoAsistio`), nota.
+- ✅ `reservas` (v4.0, migración `AgregarReservas`): la agenda de cada sede (`reservas.gestionar`), solo si `locales.reservas_habilitadas` (RN-56).
 
-Solo agregan tablas nuevas y columnas NULL. Falta Reservas. Se pueden incorporar después sin romper nada.
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | local_id | uuid FK → locales (Restrict) | |
+  | cliente_id | uuid FK → clientes (Restrict) | obligatorio; no anonimizado al reservar |
+  | mesa_id | uuid NULL FK → mesas (Restrict) | opcional: se asigna después o al llegar |
+  | inicio, fin | timestamptz | UTC; la API habla en fecha y hora de **Lima**. `[inicio, fin)`, por defecto 120 min (`Reservas:DuracionMinutos`), de 30 a 360 |
+  | personas | int | 1 a 50 y, con mesa, no más que su capacidad |
+  | estado | varchar(20) | `Pendiente` → `Confirmada` → `Atendida` · `Cancelada` · `NoAsistio` (RN-109) |
+  | nota | varchar(300) NULL | pasa a las observaciones del pedido al llegar |
+  | motivo_cancelacion | varchar(200) NULL | solo en `Cancelada` |
+  | pedido_id | uuid NULL FK → pedidos (Restrict) | el pedido que abrió la llegada (RN-111) |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+  | xmin (sistema) | xid | concurrencia optimista, como `pedidos` |
+
+  - **RN-108:** restricción de exclusión `ex_reservas_mesa_horario`: `EXCLUDE USING gist (mesa_id WITH =, tstzrange(inicio, fin, '[)') WITH &&) WHERE (mesa_id IS NOT NULL AND estado IN ('Pendiente','Confirmada'))`. Requiere la extensión `btree_gist`. Se escribe a mano en la migración, porque EF no sabe declararla, y su violación (23P01) responde 409.
+  - CHECKs: `ck_reservas_personas`, `ck_reservas_rango` (fin > inicio), `ck_reservas_motivo` y `ck_reservas_atendida_con_pedido` ((estado = 'Atendida') = (pedido_id IS NOT NULL)).
+  - Índice (local_id, inicio) para la agenda del día.
+  - **Llegada:** abre el pedido de Salón en la mesa, con el cliente, en el mismo `SaveChanges` que deja la reserva `Atendida`.
+
+Solo agregan tablas nuevas y columnas NULL. ✅ Fase 2 completa. Se pueden incorporar después sin romper nada.
 
 ---
 

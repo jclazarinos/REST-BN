@@ -23,4 +23,15 @@ public static class HoraLocal
     /// </summary>
     public static DateTime InicioDelDiaUtc(DateOnly fecha) =>
         TimeZoneInfo.ConvertTimeToUtc(fecha.ToDateTime(TimeOnly.MinValue), Zona);
+
+    /// <summary>Una fecha y hora de Lima ("el 20 a las 20:30"), en UTC para guardarla.</summary>
+    public static DateTime DesdeLima(DateOnly fecha, TimeOnly hora) =>
+        TimeZoneInfo.ConvertTimeToUtc(fecha.ToDateTime(hora), Zona);
+
+    /// <summary>Un instante guardado en UTC, como fecha y hora de Lima para mostrarlo.</summary>
+    public static (DateOnly Fecha, TimeOnly Hora) ALima(DateTime utc)
+    {
+        var lima = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zona);
+        return (DateOnly.FromDateTime(lima), TimeOnly.FromDateTime(lima));
+    }
 }
