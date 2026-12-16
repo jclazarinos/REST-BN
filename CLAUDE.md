@@ -82,6 +82,8 @@ con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el ped
 DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
 y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
 Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
-para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza). Siguen Promociones y Reservas.
+para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza) y Promociones (`/api/promociones` con
+`promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público; `PUT /api/pedidos/{id}/cliente` y
+`/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él). Sigue Reservas.
 Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

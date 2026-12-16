@@ -537,3 +537,53 @@ Content-Type: application/json
 ### Anonimizar (supresión de datos, Ley 29733). Irreversible; no hay DELETE
 POST {{host}}/api/clientes/{{clienteId}}/anonimizar
 Authorization: Bearer {{token}}
+
+### ---------- Promociones (promociones.gestionar: los dueños). Fechas de Lima, ambas incluidas ----------
+### Listar (buscar, localId, activa, vigentesHoy=true)
+GET {{host}}/api/promociones?vigentesHoy=true
+Authorization: Bearer {{token}}
+
+### Crear: Porcentaje (hasta 100) o MontoFijo; dirigidaA Todos | Clientes | Colaboradores; al menos una sede
+@localId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/promociones
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Diciembre 10%",
+  "tipoDescuento": "Porcentaje",
+  "valor": 10,
+  "vigenteDesde": "2026-12-01",
+  "vigenteHasta": "2026-12-31",
+  "dirigidaA": "Todos",
+  "locales": ["{{localId}}"]
+}
+
+### Borrar (solo si ningún pedido la usó; si no, 409: desactívala con PUT y "activa": false)
+@promocionId = 00000000-0000-0000-0000-000000000000
+DELETE {{host}}/api/promociones/{{promocionId}}
+Authorization: Bearer {{token}}
+
+### ---------- Cliente y promoción de un pedido (cajero) ----------
+### Asociar un cliente (clientes.gestionar). "clienteId": null lo quita
+@pedidoId = 00000000-0000-0000-0000-000000000000
+PUT {{host}}/api/pedidos/{{pedidoId}}/cliente
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "clienteId": "{{clienteId}}" }
+
+### Promociones aplicables hoy a ese pedido, con el descuento que darían (promociones.aplicar)
+GET {{host}}/api/pedidos/{{pedidoId}}/promociones
+Authorization: Bearer {{token}}
+
+### Aplicar: reemplaza el descuento manual; un porcentaje se recalcula al cambiar los platos
+PUT {{host}}/api/pedidos/{{pedidoId}}/promocion
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "promocionId": "{{promocionId}}" }
+
+### Quitar la promoción (descuento 0)
+DELETE {{host}}/api/pedidos/{{pedidoId}}/promocion
+Authorization: Bearer {{token}}

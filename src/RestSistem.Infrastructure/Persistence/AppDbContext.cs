@@ -51,8 +51,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // Servicios externos
     public DbSet<DocumentoConsultado> DocumentosConsultados => Set<DocumentoConsultado>();
 
-    // Fase 2: clientes
+    // Fase 2: clientes y promociones
     public DbSet<Cliente> Clientes => Set<Cliente>();
+    public DbSet<Promocion> Promociones => Set<Promocion>();
+    public DbSet<PromocionLocal> PromocionLocales => Set<PromocionLocal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

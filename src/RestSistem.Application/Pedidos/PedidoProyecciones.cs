@@ -40,7 +40,12 @@ internal static class PedidoProyecciones
                 ? null
                 : new EntregaDto(p.Entrega.Id, p.Entrega.Estado, p.Entrega.Direccion, p.Entrega.Referencia,
                     p.Entrega.NombreContacto, p.Entrega.TelefonoContacto, p.Entrega.Proveedor, p.Entrega.CostoEnvio,
-                    p.Entrega.MotivoFallo, p.Entrega.DespachadoEn, p.Entrega.EntregadoEn)));
+                    p.Entrega.MotivoFallo, p.Entrega.DespachadoEn, p.Entrega.EntregadoEn),
+            p.Cliente == null ? null : new ClientePedidoDto(p.Cliente.Id, p.Cliente.Nombres, p.Cliente.Tipo),
+            p.Promocion == null
+                ? null
+                : new PromocionPedidoDto(p.Promocion.Id, p.Promocion.Nombre, p.PromocionTipo!.Value, p.PromocionValor!.Value,
+                    p.PromocionPublico!.Value)));
 
     /// <summary>Fila del listado: sin los platos, pero con el mismo subtotal y total que Proyectar (RN-31).</summary>
     internal static IQueryable<PedidoResumenDto> Resumir(IQueryable<Pedido> pedidos) =>

@@ -18,6 +18,15 @@ public sealed record PedidoDetalleDto(
     EstadoCocina EstadoCocina,
     string? MotivoCancelacion);
 
+/// <summary>CU-53: a nombre de quién está el pedido (Fase 2).</summary>
+public sealed record ClientePedidoDto(Guid Id, string Nombres, TipoCliente Tipo);
+
+/// <summary>
+/// CU-54: la promoción aplicada. Tipo, valor y público son la copia congelada en el pedido (RN-105), no los de hoy de la
+/// promoción; el nombre sí es el actual.
+/// </summary>
+public sealed record PromocionPedidoDto(Guid Id, string Nombre, TipoDescuento TipoDescuento, decimal Valor, PublicoPromocion DirigidaA);
+
 /// <summary>
 /// Un pedido con sus platos. Subtotal y Total no se guardan (RN-31): se calculan con los platos no cancelados.
 /// Numero es el del día en la sede: "#12" junto con Fecha. Entrega solo viene en los pedidos Delivery (RN-36).
@@ -38,7 +47,9 @@ public sealed record PedidoDto(
     decimal Total,
     DateTime CreadoEn,
     IReadOnlyList<PedidoDetalleDto> Detalles,
-    EntregaDto? Entrega);
+    EntregaDto? Entrega,
+    ClientePedidoDto? Cliente,
+    PromocionPedidoDto? Promocion);
 
 /// <summary>
 /// Una fila del listado: el pedido sin sus platos (el detalle completo es GET /api/pedidos/{id}).

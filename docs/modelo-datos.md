@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.8** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.9** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -377,10 +377,29 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   - CHECK: `ck_clientes_usuario_colaborador` (usuario_id solo en un colaborador), `ck_clientes_consentimiento` (aceptar promociones exige `consentimiento_en`; sin aceptarlas no hay `fecha_nacimiento`) y `ck_clientes_documento` (tipo y número van juntos).
   - **Ley 29733:** un cliente no se borra; se **anonimiza** (`POST /api/clientes/{id}/anonimizar`). El nombre pasa a "Cliente anonimizado" y se vacían el documento, el contacto, la fecha de nacimiento, el consentimiento y el usuario. La fila queda para que pedidos, comprobantes y reservas sigan cuadrando, y el documento queda libre.
   - Búsqueda por nombre con `ILIKE` sin índice (la tabla es chica); si crece, `pg_trgm`.
-- `promociones`: nombre, descripcion, tipo_descuento (`Porcentaje`/`MontoFijo`), valor, vigente_desde/hasta, dirigida_a (`Todos`/`Clientes`/`Colaboradores`), activa. Más `promocion_locales`.
+- ✅ `promociones` (v3.9, migración `AgregarPromociones`): catálogo **global** de los dueños (`promociones.gestionar`), sin `local_id`.
+
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | nombre | varchar(100) | |
+  | descripcion | varchar(300) NULL | |
+  | tipo_descuento | varchar(20) | `Porcentaje` / `MontoFijo` |
+  | valor | numeric(10,2) | > 0; un porcentaje, hasta 100 (`ck_promociones_valor`) |
+  | vigente_desde, vigente_hasta | date, date NULL | calendario de **Lima**, ambas incluidas; sin hasta = no vence (`ck_promociones_vigencia`) |
+  | dirigida_a | varchar(20) | `Todos` / `Clientes` (cualquier cliente registrado) / `Colaboradores` |
+  | activa | boolean | |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+
+  Índice (activa, vigente_desde). Una promoción usada por un pedido no se borra (FK Restrict, 409): se desactiva (RN-107).
+- ✅ `promocion_locales`: PK (promocion_id, local_id). FK a promociones Cascade y a locales Restrict. Al menos una sede por promoción.
+- ✅ `pedidos` gana (todas NULL): `cliente_id` FK → clientes (Restrict), `promocion_id` FK → promociones (Restrict) y la **copia congelada** de la promoción `promocion_tipo`, `promocion_valor` y `promocion_publico` (RN-105; CHECK `ck_pedidos_promocion`: las cuatro van juntas).
+  - La promoción **calcula** `pedidos.descuento` (RN-104: una sola rebaja; un descuento manual quita la promoción). Por eso cuentas, comprobantes y reportes no cambian.
+  - Porcentaje: se recalcula al agregar o quitar platos (redondeo a 2 decimales, mitad hacia arriba). Monto fijo: tope en el subtotal.
+  - `comprobantes.cliente_id` **no** se agrega: se llega por comprobante → cuenta → pedido → cliente.
 - `reservas`: local_id, cliente_id, mesa_id NULL, fecha_hora, personas, estado (`Pendiente`/`Confirmada`/`Atendida`/`Cancelada`/`NoAsistio`), nota.
 
-Solo agregan tablas nuevas y columnas NULL (`pedidos.cliente_id`, `pedidos.promocion_id`, `comprobantes.cliente_id`; esas columnas llegan con Promociones, no con Clientes). Se pueden incorporar después sin romper nada.
+Solo agregan tablas nuevas y columnas NULL. Falta Reservas. Se pueden incorporar después sin romper nada.
 
 ---
 

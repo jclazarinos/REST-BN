@@ -13,6 +13,7 @@ using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
 using RestSistem.Application.Productos;
+using RestSistem.Application.Promociones;
 using RestSistem.Application.Reportes;
 using RestSistem.Application.Roles;
 using RestSistem.Application.Usuarios;
@@ -63,8 +64,10 @@ public static class DependencyInjection
         // Reportes (solo lectura)
         services.AddScoped<IReporteService, ReporteService>();
 
-        // Clientes (Fase 2)
+        // Clientes y promociones (Fase 2)
         services.AddScoped<IClienteService, ClienteService>();
+        services.AddScoped<IPromocionService, PromocionService>();
+        services.AddScoped<IPedidoPromocionService, PedidoPromocionService>();
 
         return services;
     }

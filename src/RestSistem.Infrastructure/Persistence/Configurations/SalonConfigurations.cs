@@ -37,6 +37,11 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
             t.HasCheckConstraint("ck_pedidos_salon_con_mesa", "tipo <> 'Salon' OR mesa_id IS NOT NULL");
             t.HasCheckConstraint("ck_pedidos_motivo_cancelacion", "estado <> 'Cancelado' OR motivo_cancelacion IS NOT NULL");
             t.HasCheckConstraint("ck_pedidos_descuento", "descuento >= 0");
+
+            // RN-105 (Fase 2): la copia de la promoción va completa o no va.
+            t.HasCheckConstraint("ck_pedidos_promocion",
+                "(promocion_id IS NULL AND promocion_tipo IS NULL AND promocion_valor IS NULL AND promocion_publico IS NULL) OR "
+                + "(promocion_id IS NOT NULL AND promocion_tipo IS NOT NULL AND promocion_valor IS NOT NULL AND promocion_publico IS NOT NULL)");
         });
 
         // RN-73: concurrencia optimista sobre la raíz del agregado. "Version" es una propiedad sombra (no existe en
@@ -51,6 +56,9 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
         builder.Property(p => p.Descuento).HasPrecision(10, 2);
         builder.Property(p => p.Observaciones).HasMaxLength(Pedido.ObservacionesMaxLength);
         builder.Property(p => p.MotivoCancelacion).HasMaxLength(Pedido.MotivoMaxLength);
+        builder.Property(p => p.PromocionTipo).HasConversion<string>().HasMaxLength(20);
+        builder.Property(p => p.PromocionValor).HasPrecision(10, 2);
+        builder.Property(p => p.PromocionPublico).HasConversion<string>().HasMaxLength(20);
 
         // RN-70: "#12 de hoy en esta sede". Empieza por (local_id, fecha): sirve también para "los pedidos de hoy".
         builder.HasIndex(p => new { p.LocalId, p.Fecha, p.Numero }).IsUnique();
@@ -65,6 +73,10 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
         builder.HasOne(p => p.Local).WithMany().HasForeignKey(p => p.LocalId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(p => p.Mesa).WithMany().HasForeignKey(p => p.MesaId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(p => p.Mesero).WithMany().HasForeignKey(p => p.MeseroId).OnDelete(DeleteBehavior.Restrict);
+
+        // Fase 2. Un cliente no se borra (se anonimiza, RN-101) y una promoción usada tampoco (RN-107): Restrict.
+        builder.HasOne(p => p.Cliente).WithMany().HasForeignKey(p => p.ClienteId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(p => p.Promocion).WithMany().HasForeignKey(p => p.PromocionId).OnDelete(DeleteBehavior.Restrict);
 
         // Los platos solo se tocan vía Pedido: EF escribe en el campo _detalles, no en la propiedad de solo lectura.
         builder.HasMany(p => p.Detalles).WithOne(d => d.Pedido).HasForeignKey(d => d.PedidoId).OnDelete(DeleteBehavior.Cascade);

@@ -38,8 +38,10 @@ public static class Permisos
     // Gestión
     public const string ReportesVer = "reportes.ver";
 
-    // Clientes (Fase 2)
+    // Clientes y promociones (Fase 2)
     public const string ClientesGestionar = "clientes.gestionar";
+    public const string PromocionesGestionar = "promociones.gestionar";
+    public const string PromocionesAplicar = "promociones.aplicar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Descripcion);
 
@@ -66,5 +68,7 @@ public static class Permisos
         new(ComprobantesAnular, "Comprobantes", "Anular comprobantes emitidos"),
         new(ReportesVer, "Gestión", "Ver reportes de ventas del local"),
         new(ClientesGestionar, "Clientes", "Registrar, editar y anonimizar clientes y colaboradores (cartera de todas las sedes)"),
+        new(PromocionesGestionar, "Promociones", "Crear y editar las promociones y elegir en qué sedes aplican"),
+        new(PromocionesAplicar, "Promociones", "Aplicar o quitar una promoción vigente a un pedido de su local"),
     ];
 }

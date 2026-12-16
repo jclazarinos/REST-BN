@@ -842,6 +842,10 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cerrado_en");
 
+                    b.Property<Guid?>("ClienteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cliente_id");
+
                     b.Property<DateTime>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
@@ -893,6 +897,25 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("observaciones");
 
+                    b.Property<Guid?>("PromocionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("promocion_id");
+
+                    b.Property<string>("PromocionPublico")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("promocion_publico");
+
+                    b.Property<string>("PromocionTipo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("promocion_tipo");
+
+                    b.Property<decimal?>("PromocionValor")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("promocion_valor");
+
                     b.Property<string>("Tipo")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -908,6 +931,9 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_pedidos");
 
+                    b.HasIndex("ClienteId")
+                        .HasDatabaseName("ix_pedidos_cliente_id");
+
                     b.HasIndex("MesaId")
                         .IsUnique()
                         .HasDatabaseName("ux_pedidos_mesa_activa")
@@ -915,6 +941,9 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MeseroId")
                         .HasDatabaseName("ix_pedidos_mesero_id");
+
+                    b.HasIndex("PromocionId")
+                        .HasDatabaseName("ix_pedidos_promocion_id");
 
                     b.HasIndex("LocalId", "Fecha", "Numero")
                         .IsUnique()
@@ -925,6 +954,8 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_pedidos_descuento", "descuento >= 0");
 
                             t.HasCheckConstraint("ck_pedidos_motivo_cancelacion", "estado <> 'Cancelado' OR motivo_cancelacion IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_pedidos_promocion", "(promocion_id IS NULL AND promocion_tipo IS NULL AND promocion_valor IS NULL AND promocion_publico IS NULL) OR (promocion_id IS NOT NULL AND promocion_tipo IS NOT NULL AND promocion_valor IS NOT NULL AND promocion_publico IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_pedidos_salon_con_mesa", "tipo <> 'Salon' OR mesa_id IS NOT NULL");
                         });
@@ -1143,6 +1174,101 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_producto_locales_local_id");
 
                     b.ToTable("producto_locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Promocion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("DirigidaA")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("dirigida_a");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("TipoDescuento")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo_descuento");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("valor");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id")
+                        .HasName("pk_promociones");
+
+                    b.HasIndex("Activa", "VigenteDesde")
+                        .HasDatabaseName("ix_promociones_activa_vigente_desde");
+
+                    b.ToTable("promociones", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_promociones_valor", "valor > 0 AND (tipo_descuento <> 'Porcentaje' OR valor <= 100)");
+
+                            t.HasCheckConstraint("ck_promociones_vigencia", "vigente_hasta IS NULL OR vigente_hasta >= vigente_desde");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.PromocionLocal", b =>
+                {
+                    b.Property<Guid>("PromocionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("promocion_id");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.HasKey("PromocionId", "LocalId")
+                        .HasName("pk_promocion_locales");
+
+                    b.HasIndex("LocalId")
+                        .HasDatabaseName("ix_promocion_locales_local_id");
+
+                    b.ToTable("promocion_locales", (string)null);
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -1606,6 +1732,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
                 {
+                    b.HasOne("RestSistem.Domain.Entities.Cliente", "Cliente")
+                        .WithMany()
+                        .HasForeignKey("ClienteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pedidos_clientes_cliente_id");
+
                     b.HasOne("RestSistem.Domain.Entities.Local", "Local")
                         .WithMany()
                         .HasForeignKey("LocalId")
@@ -1626,11 +1758,21 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_pedidos_usuarios_mesero_id");
 
+                    b.HasOne("RestSistem.Domain.Entities.Promocion", "Promocion")
+                        .WithMany()
+                        .HasForeignKey("PromocionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pedidos_promociones_promocion_id");
+
+                    b.Navigation("Cliente");
+
                     b.Navigation("Local");
 
                     b.Navigation("Mesa");
 
                     b.Navigation("Mesero");
+
+                    b.Navigation("Promocion");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.PedidoDetalle", b =>
@@ -1685,6 +1827,23 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Local");
 
                     b.Navigation("Producto");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.PromocionLocal", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_promocion_locales_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Promocion", null)
+                        .WithMany("Locales")
+                        .HasForeignKey("PromocionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_promocion_locales_promociones_promocion_id");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -1815,6 +1974,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>
+                {
+                    b.Navigation("Locales");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Promocion", b =>
                 {
                     b.Navigation("Locales");
                 });

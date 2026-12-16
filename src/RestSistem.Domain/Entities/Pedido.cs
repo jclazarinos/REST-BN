@@ -103,6 +103,25 @@ public class Pedido : Entidad
 
     public string? MotivoCancelacion { get; private set; }
 
+    /// <summary>CU-53: a nombre de quién está (Fase 2). Base de las promociones para clientes (RN-55).</summary>
+    public Guid? ClienteId { get; private set; }
+    public Cliente? Cliente { get; private set; }
+
+    /// <summary>
+    /// CU-54 y RN-105: la promoción aplicada y su copia congelada (tipo, valor y público). Con promoción, Descuento lo
+    /// calcula ella y se recalcula al cambiar los platos (RN-104: una sola rebaja). Los cuatro van juntos.
+    /// </summary>
+    public Guid? PromocionId { get; private set; }
+    public Promocion? Promocion { get; private set; }
+
+    public TipoDescuento? PromocionTipo { get; private set; }
+
+    public decimal? PromocionValor { get; private set; }
+
+    public PublicoPromocion? PromocionPublico { get; private set; }
+
+    public bool TienePromocion => PromocionId is not null;
+
     public IReadOnlyCollection<PedidoDetalle> Detalles => _detalles;
 
     /// <summary>Solo en pedidos Delivery (RN-36). Para modificar el pedido hay que cargarla (Include).</summary>
@@ -135,6 +154,7 @@ public class Pedido : Entidad
         var detalle = new PedidoDetalle(productoId, cantidad, precioUnitario,
             string.IsNullOrWhiteSpace(nota) ? null : nota.Trim(), requiereCocina, ahora);
         _detalles.Add(detalle);
+        RecalcularPromocion();
         return detalle;
     }
 
@@ -213,13 +233,15 @@ public class Pedido : Entidad
 
         var detalle = PlatoDe(detalleId);
 
+        // RN-67, solo para un descuento manual: con promoción el descuento se recalcula (RN-105), no se bloquea.
         // Se comprueba ANTES de tocar el plato: si falla, la entidad queda como estaba.
-        if (!detalle.EstaCancelado && Descuento > Subtotal() - detalle.Importe)
+        if (!TienePromocion && !detalle.EstaCancelado && Descuento > Subtotal() - detalle.Importe)
         {
             throw new ReglaDominioException("Sin ese plato el descuento supera el subtotal: reduce el descuento primero.");
         }
 
         detalle.Cancelar(motivo);
+        RecalcularPromocion();
     }
 
     /// <summary>
@@ -546,7 +568,101 @@ public class Pedido : Entidad
             throw new ReglaDominioException($"El descuento ({Soles(monto)}) supera el subtotal ({Soles(Subtotal())}).");
         }
 
+        LimpiarPromocion(); // RN-104: el descuento manual reemplaza a la promoción
         Descuento = monto;
+    }
+
+    // ---------- Cliente y promoción (Fase 2) ----------
+
+    /// <summary>
+    /// CU-53 y RN-106. tipo es el del cliente (null si se quita). Que exista y no esté anonimizado lo verifica el
+    /// servicio. Si la promoción aplicada exige cliente, no puede quedar un cliente que no calce. No cambia el total, así
+    /// que se permite con el pedido dividido.
+    /// </summary>
+    public void AsignarCliente(Guid? clienteId, TipoCliente? tipo)
+    {
+        if (!EstaActivo)
+        {
+            throw new ReglaDominioException($"El pedido ya está {Estado}: no se puede cambiar su cliente.");
+        }
+
+        if (clienteId.HasValue != tipo.HasValue)
+        {
+            throw new ArgumentException("El cliente y su tipo van juntos.", nameof(tipo));
+        }
+
+        if (PromocionPublico is { } publico && !Promocion.PublicoAdmite(publico, tipo))
+        {
+            throw new ReglaDominioException(
+                "La promoción aplicada depende del cliente del pedido: quita la promoción primero.");
+        }
+
+        ClienteId = clienteId;
+    }
+
+    /// <summary>
+    /// CU-54. RN-55 (vigente hoy, en esta sede y para este cliente), RN-85 (no dividido), RN-104 (reemplaza al descuento
+    /// manual) y RN-105 (copia tipo, valor y público, y calcula el descuento). tipoCliente: el del cliente del pedido.
+    /// </summary>
+    public void AplicarPromocion(Promocion promocion, TipoCliente? tipoCliente, DateOnly hoy)
+    {
+        ExigirPromocionModificable("aplicar una promoción");
+
+        if (tipoCliente.HasValue != ClienteId.HasValue)
+        {
+            throw new ArgumentException("El tipo de cliente debe ser el del cliente del pedido.", nameof(tipoCliente));
+        }
+
+        if (promocion.MotivoNoAplicable(LocalId, hoy, tipoCliente) is { } motivo)
+        {
+            throw new ReglaDominioException(motivo);
+        }
+
+        PromocionId = promocion.Id;
+        PromocionTipo = promocion.TipoDescuento;
+        PromocionValor = promocion.Valor;
+        PromocionPublico = promocion.DirigidaA;
+        RecalcularPromocion();
+    }
+
+    /// <summary>CU-54: sin promoción no queda rebaja (descuento 0). Sin promoción aplicada no hace nada.</summary>
+    public void QuitarPromocion()
+    {
+        if (!TienePromocion)
+        {
+            return;
+        }
+
+        ExigirPromocionModificable("quitar la promoción");
+        LimpiarPromocion();
+        Descuento = 0;
+    }
+
+    private void ExigirPromocionModificable(string accion)
+    {
+        if (!EstaActivo)
+        {
+            throw new ReglaDominioException($"El pedido ya está {Estado}: no se puede {accion}.");
+        }
+
+        ExigirSinDividir(accion); // RN-85: las cuentas congelaron el total
+    }
+
+    /// <summary>RN-105: con promoción, el descuento sigue al subtotal (porcentaje) o se topa en él (monto fijo).</summary>
+    private void RecalcularPromocion()
+    {
+        if (PromocionTipo is { } tipo && PromocionValor is { } valor)
+        {
+            Descuento = Promocion.Calcular(tipo, valor, Subtotal());
+        }
+    }
+
+    private void LimpiarPromocion()
+    {
+        PromocionId = null;
+        PromocionTipo = null;
+        PromocionValor = null;
+        PromocionPublico = null;
     }
 
     /// <summary>Siempre con punto decimal: el mensaje no debe depender de la cultura del servidor.</summary>
