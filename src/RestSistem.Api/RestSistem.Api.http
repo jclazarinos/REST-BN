@@ -416,3 +416,48 @@ Content-Type: application/json
   "monto": 25.00,
   "referencia": "OP-123456"
 }
+
+### ---------- Comprobantes ----------
+### Series del local (locales.gestionar: los dueños). Una por tipo; Boleta con B, Factura con F
+POST {{host}}/api/locales/pega-aqui-id-del-local/series
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Boleta",
+  "serie": "B001"
+}
+
+### Emitir para una cuenta PAGADA (comprobantes.emitir): NotaVenta | Boleta | Factura
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/cuentas/1/comprobantes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Factura",
+  "clienteTipoDoc": "RUC",
+  "clienteNumDoc": "20123456789",
+  "clienteNombre": "Empresa SAC",
+  "clienteDireccion": "Av. Lima 123"
+}
+
+### Comprobantes del local (filtros: fecha, tipo, estado, estadoSunat, numero=B001-1)
+GET {{host}}/api/comprobantes?estadoSunat=Pendiente
+Authorization: Bearer {{token}}
+
+### Un comprobante con sus líneas y la bitácora de SUNAT
+GET {{host}}/api/comprobantes/pega-aqui-id-del-comprobante
+Authorization: Bearer {{token}}
+
+### Reenviar a SUNAT una boleta o factura Pendiente
+POST {{host}}/api/comprobantes/pega-aqui-id-del-comprobante/reenviar
+Authorization: Bearer {{token}}
+
+### Anular (comprobantes.anular). Si SUNAT la había aceptado, se comunica la baja
+POST {{host}}/api/comprobantes/pega-aqui-id-del-comprobante/anular
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Error en el RUC del cliente"
+}

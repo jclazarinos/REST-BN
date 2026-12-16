@@ -41,6 +41,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<CuentaItem> CuentaItems => Set<CuentaItem>();
     public DbSet<Pago> Pagos => Set<Pago>();
 
+    // Comprobantes
+    public DbSet<SerieComprobante> SeriesComprobante => Set<SerieComprobante>();
+    public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
+    public DbSet<ComprobanteDetalle> ComprobanteDetalles => Set<ComprobanteDetalle>();
+    public DbSet<ComprobanteEnvio> ComprobanteEnvios => Set<ComprobanteEnvio>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.
@@ -70,6 +76,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-73: dos personas crearon a la vez la cuenta 1 del mismo pedido (dos primeros pagos simultáneos sin dividir).
         // El INSERT choca antes de que se compare el xmin del pedido, pero es el mismo choque: mismo 409 y mismo consejo.
         ["ix_cuentas_pedido_id_numero"] = "Otra persona modificó este pedido al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.",
+
+        // RN-45: dos cajeros emitieron a la vez una boleta o factura para la misma cuenta.
+        ["ux_comprobantes_cuenta_vigente"] = "La cuenta ya tiene una boleta o factura vigente: anúlala para emitir otra.",
+
+        // RN-89: dos dueños registraron a la vez la misma serie, o el mismo tipo en un local.
+        ["ix_series_comprobante_serie"] = "Esa serie ya está registrada.",
+        ["ix_series_comprobante_local_id_tipo"] = "El local ya tiene una serie de ese tipo.",
     };
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

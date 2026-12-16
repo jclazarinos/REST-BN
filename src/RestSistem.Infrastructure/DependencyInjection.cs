@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Infrastructure.Persistence;
+using RestSistem.Infrastructure.Sunat;
 using RestSistem.Infrastructure.Seguridad;
 
 namespace RestSistem.Infrastructure;
@@ -27,6 +28,17 @@ public static class DependencyInjection
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
         services.AddScoped<INumeradorPedidos, NumeradorPedidos>();
+        services.AddScoped<INumeradorComprobantes, NumeradorComprobantes>();
+
+        // --- SUNAT (RN-90): por ahora solo existe la facturación falsa; el proveedor OSE/PSE real se elegirá después ---
+        services.AddOptions<SunatOptions>().BindConfiguration(SunatOptions.Seccion);
+        services.AddSingleton<IFacturacionElectronica>(sp =>
+        {
+            var sunat = sp.GetRequiredService<IOptions<SunatOptions>>();
+            return sunat.Value.Proveedor == SunatOptions.ProveedorFalso
+                ? new FacturacionFalsa(sunat)
+                : throw new InvalidOperationException($"El proveedor SUNAT \"{sunat.Value.Proveedor}\" no está implementado.");
+        });
 
         // --- Seguridad ---
         services.AddOptions<JwtOptions>()

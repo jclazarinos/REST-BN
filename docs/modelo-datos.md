@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.5** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.6** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -300,6 +300,15 @@ ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNIN
 Regla: **solo una boleta o factura vigente por cuenta** (índice único parcial en `cuenta_id WHERE tipo IN ('Boleta','Factura') AND estado = 'Emitido'`).
 Las notas de venta pueden repetirse (reimpresión).
 
+🆕 v3.6 (2026-12-15, migración `AgregarComprobantes`), reglas:
+- **Series:** una por local y tipo (único `(local_id, tipo)`) y la serie no se repite en la empresa (único `serie`); 4 caracteres, Boleta con B y Factura con F. Las configuran los dueños (`locales.gestionar`).
+- **Correlativo sin huecos:** el `UPDATE series_comprobante … RETURNING` y el `INSERT` del comprobante van en **la misma transacción** (la fila de la serie queda bloqueada hasta el COMMIT); si algo falla, el número no se pierde. Único `(serie, correlativo)`.
+- **Emitir** solo para una cuenta `Pagada`. Una factura exige RUC y razón social (CHECK); una boleta de S/ 700 o más exige documento y nombre. Los montos: `op_gravada = total ÷ 1.18` redondeado, `igv = total − op_gravada`.
+- **Líneas:** Unica copia los platos no cancelados; PorItems, los ítems de la cuenta; PartesIguales y Montos, una línea "Por consumo". 🆕 `descuento numeric(10,2)` = suma de líneas − total (descuento global: nunca una línea negativa).
+- **SUNAT:** el comprobante se guarda ANTES de llamar al proveedor; sin respuesta queda `Pendiente` y se reenvía; un `Rechazado` se anula y se emite otro. Anular una boleta o factura aceptada comunica la baja. Implementación actual: `FacturacionFalsa` (`Sunat:Proveedor = Falso`, `Sunat:Entorno = Beta`).
+- CHECKs: `ck_comprobantes_factura_ruc`, `ck_comprobantes_montos` (≥ 0), `ck_comprobantes_motivo_anulacion`; `comprobante_detalles.cantidad > 0`. `local_id` y `cuenta_id` Restrict; detalles y envíos Cascade. Índice `(local_id, creado_en)`.
+- `enlace_pdf` varchar(500), `hash` varchar(100). `cliente_id` llega en 🔮 fase 2.
+
 ### 🆕 `comprobante_detalles`
 comprobante_id FK (Cascade) · descripcion varchar(200) · cantidad int · precio_unitario · total. Es una **copia**: no cambia aunque cambie la carta.
 En los modos `PartesIguales` y `Montos` lleva una sola línea: "Por consumo".
@@ -318,7 +327,7 @@ IConsultaDocumentos      ◀───────────  ApiConsultaDocume
 ```
 
 ### 🆕 `comprobante_envios`: bitácora de cada intento de envío a SUNAT
-comprobante_id FK (Cascade) · intento smallint · entorno (`Beta`/`Produccion`) · codigo_respuesta varchar(10) NULL ·
+comprobante_id FK (Cascade) · intento smallint (único con comprobante_id) · 🆕 operacion (`Emision`/`Baja`) · 🆕 resultado (`Aceptado`/`Rechazado`/NULL = sin respuesta) · entorno (`Beta`/`Produccion`) · codigo_respuesta varchar(10) NULL ·
 mensaje varchar(500) NULL · solicitud jsonb · respuesta jsonb · enviado_en.
 Sirve para depurar rechazos y reintentar sin perder la historia.
 

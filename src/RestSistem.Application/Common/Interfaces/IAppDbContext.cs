@@ -39,5 +39,11 @@ public interface IAppDbContext
     DbSet<CuentaItem> CuentaItems { get; }
     DbSet<Pago> Pagos { get; }
 
+    // Comprobantes
+    DbSet<SerieComprobante> SeriesComprobante { get; }
+    DbSet<Comprobante> Comprobantes { get; }
+    DbSet<ComprobanteDetalle> ComprobanteDetalles { get; }
+    DbSet<ComprobanteEnvio> ComprobanteEnvios { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

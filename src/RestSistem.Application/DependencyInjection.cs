@@ -5,6 +5,7 @@ using RestSistem.Application.Caja;
 using RestSistem.Application.Carta;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Cocina;
+using RestSistem.Application.Comprobantes;
 using RestSistem.Application.Delivery;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
@@ -47,6 +48,10 @@ public static class DependencyInjection
         // Caja
         services.AddScoped<ITurnoService, TurnoService>();
         services.AddScoped<ICobroService, CobroService>();
+
+        // Comprobantes
+        services.AddScoped<ISerieService, SerieService>();
+        services.AddScoped<IComprobanteService, ComprobanteService>();
 
         return services;
     }

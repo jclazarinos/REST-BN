@@ -68,6 +68,263 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("categorias", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Comprobante", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("ClienteDireccion")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("cliente_direccion");
+
+                    b.Property<string>("ClienteNombre")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("cliente_nombre");
+
+                    b.Property<string>("ClienteNumDoc")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("cliente_num_doc");
+
+                    b.Property<string>("ClienteTipoDoc")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("cliente_tipo_doc");
+
+                    b.Property<int>("Correlativo")
+                        .HasColumnType("integer")
+                        .HasColumnName("correlativo");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CuentaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cuenta_id");
+
+                    b.Property<decimal>("Descuento")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("descuento");
+
+                    b.Property<string>("EnlacePdf")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("enlace_pdf");
+
+                    b.Property<string>("EntornoSunat")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("entorno_sunat");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("EstadoSunat")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado_sunat");
+
+                    b.Property<string>("Hash")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("hash");
+
+                    b.Property<decimal>("Igv")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("igv");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_anulacion");
+
+                    b.Property<decimal>("OpGravada")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("op_gravada");
+
+                    b.Property<string>("Serie")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("serie");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("total");
+
+                    b.HasKey("Id")
+                        .HasName("pk_comprobantes");
+
+                    b.HasIndex("CuentaId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_comprobantes_cuenta_vigente")
+                        .HasFilter("tipo IN ('Boleta', 'Factura') AND estado = 'Emitido'");
+
+                    b.HasIndex("LocalId", "CreadoEn")
+                        .HasDatabaseName("ix_comprobantes_local_id_creado_en");
+
+                    b.HasIndex("Serie", "Correlativo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_comprobantes_serie_correlativo");
+
+                    b.ToTable("comprobantes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_comprobantes_factura_ruc", "tipo <> 'Factura' OR (cliente_tipo_doc = 'RUC' AND cliente_num_doc IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_comprobantes_montos", "total >= 0 AND descuento >= 0 AND op_gravada >= 0 AND igv >= 0");
+
+                            t.HasCheckConstraint("ck_comprobantes_motivo_anulacion", "estado <> 'Anulado' OR motivo_anulacion IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ComprobanteDetalle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<Guid>("ComprobanteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comprobante_id");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<decimal>("PrecioUnitario")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("precio_unitario");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("total");
+
+                    b.HasKey("Id")
+                        .HasName("pk_comprobante_detalles");
+
+                    b.HasIndex("ComprobanteId")
+                        .HasDatabaseName("ix_comprobante_detalles_comprobante_id");
+
+                    b.ToTable("comprobante_detalles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_comprobante_detalles_cantidad", "cantidad > 0");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ComprobanteEnvio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("CodigoRespuesta")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("codigo_respuesta");
+
+                    b.Property<Guid>("ComprobanteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comprobante_id");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Entorno")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("entorno");
+
+                    b.Property<DateTime>("EnviadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enviado_en");
+
+                    b.Property<short>("Intento")
+                        .HasColumnType("smallint")
+                        .HasColumnName("intento");
+
+                    b.Property<string>("Mensaje")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("mensaje");
+
+                    b.Property<string>("Operacion")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("operacion");
+
+                    b.Property<string>("Respuesta")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("respuesta");
+
+                    b.Property<string>("Resultado")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resultado");
+
+                    b.Property<string>("Solicitud")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("solicitud");
+
+                    b.HasKey("Id")
+                        .HasName("pk_comprobante_envios");
+
+                    b.HasIndex("ComprobanteId", "Intento")
+                        .IsUnique()
+                        .HasDatabaseName("ix_comprobante_envios_comprobante_id_intento");
+
+                    b.ToTable("comprobante_envios", (string)null);
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.ContadorPedido", b =>
                 {
                     b.Property<Guid>("LocalId")
@@ -853,6 +1110,58 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("rol_permisos", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.SerieComprobante", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<string>("Serie")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("serie")
+                        .IsFixedLength(false);
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<int>("UltimoCorrelativo")
+                        .HasColumnType("integer")
+                        .HasColumnName("ultimo_correlativo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_series_comprobante");
+
+                    b.HasIndex("Serie")
+                        .IsUnique()
+                        .HasDatabaseName("ix_series_comprobante_serie");
+
+                    b.HasIndex("LocalId", "Tipo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_series_comprobante_local_id_tipo");
+
+                    b.ToTable("series_comprobante", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_series_comprobante_ultimo_correlativo", "ultimo_correlativo >= 0");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.TurnoCaja", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1012,6 +1321,43 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_usuario_locales_rol_id");
 
                     b.ToTable("usuario_locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Comprobante", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Cuenta", null)
+                        .WithMany()
+                        .HasForeignKey("CuentaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_comprobantes_cuentas_cuenta_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_comprobantes_locales_local_id");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ComprobanteDetalle", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Comprobante", null)
+                        .WithMany("Detalles")
+                        .HasForeignKey("ComprobanteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_comprobante_detalles_comprobantes_comprobante_id");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.ComprobanteEnvio", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Comprobante", null)
+                        .WithMany("Envios")
+                        .HasForeignKey("ComprobanteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_comprobante_envios_comprobantes_comprobante_id");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.ContadorPedido", b =>
@@ -1220,6 +1566,18 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Rol");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.SerieComprobante", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_series_comprobante_locales_local_id");
+
+                    b.Navigation("Local");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.TurnoCaja", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Usuario", "Cajero")
@@ -1269,6 +1627,13 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Rol");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Comprobante", b =>
+                {
+                    b.Navigation("Detalles");
+
+                    b.Navigation("Envios");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Cuenta", b =>

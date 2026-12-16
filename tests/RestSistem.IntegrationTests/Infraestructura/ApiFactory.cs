@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -34,7 +35,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("BaseDatos:MigrarAlIniciar", "true");
         builder.UseSetting("BaseDatos:AdminEmail", AdminEmail);
         builder.UseSetting("BaseDatos:AdminPassword", AdminPassword);
+
+        // SUNAT programable por local en lugar de FacturacionFalsa (ver SunatDePrueba).
+        builder.ConfigureTestServices(s => s.AddSingleton<IFacturacionElectronica>(Sunat));
     }
+
+    /// <summary>El SUNAT que usa la API en los tests: se programa por local para rechazar o no responder.</summary>
+    public SunatDePrueba Sunat { get; } = new();
 
     public Task InitializeAsync() => _db.StartAsync();
 
