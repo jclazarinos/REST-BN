@@ -88,6 +88,92 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("contadores_pedido", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Entrega", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<decimal?>("CostoEnvio")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("costo_envio");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<DateTime?>("DespachadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("despachado_en");
+
+                    b.Property<string>("Direccion")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("direccion");
+
+                    b.Property<DateTime?>("EntregadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entregado_en");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("MotivoFallo")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_fallo");
+
+                    b.Property<string>("NombreContacto")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre_contacto");
+
+                    b.Property<Guid>("PedidoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_id");
+
+                    b.Property<string>("Proveedor")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("proveedor");
+
+                    b.Property<string>("Referencia")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("referencia");
+
+                    b.Property<string>("TelefonoContacto")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("telefono_contacto");
+
+                    b.HasKey("Id")
+                        .HasName("pk_entregas");
+
+                    b.HasIndex("PedidoId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_entregas_pedido_id");
+
+                    b.ToTable("entregas", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_entregas_costo_envio", "costo_envio >= 0");
+
+                            t.HasCheckConstraint("ck_entregas_motivo_fallo", "estado <> 'Fallido' OR motivo_fallo IS NOT NULL");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Local", b =>
                 {
                     b.Property<Guid>("Id")
@@ -726,6 +812,18 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_contadores_pedido_locales_local_id");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Entrega", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Pedido", "Pedido")
+                        .WithOne("Entrega")
+                        .HasForeignKey("RestSistem.Domain.Entities.Entrega", "PedidoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_entregas_pedidos_pedido_id");
+
+                    b.Navigation("Pedido");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Mesa", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Local", "Local")
@@ -895,6 +993,8 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
                 {
                     b.Navigation("Detalles");
+
+                    b.Navigation("Entrega");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Producto", b =>

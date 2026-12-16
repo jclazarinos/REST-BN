@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 
 using RestSistem.Application.Common.Models;
+using RestSistem.Application.Delivery;
 using RestSistem.Application.Common.Validacion;
 using RestSistem.Domain.Entities;
 
@@ -19,7 +20,7 @@ public sealed record PedidoDetalleDto(
 
 /// <summary>
 /// Un pedido con sus platos. Subtotal y Total no se guardan (RN-31): se calculan con los platos no cancelados.
-/// Numero es el del día en la sede: "#12" junto con Fecha.
+/// Numero es el del día en la sede: "#12" junto con Fecha. Entrega solo viene en los pedidos Delivery (RN-36).
 /// </summary>
 public sealed record PedidoDto(
     Guid Id,
@@ -36,7 +37,8 @@ public sealed record PedidoDto(
     decimal Descuento,
     decimal Total,
     DateTime CreadoEn,
-    IReadOnlyList<PedidoDetalleDto> Detalles);
+    IReadOnlyList<PedidoDetalleDto> Detalles,
+    EntregaDto? Entrega);
 
 /// <summary>
 /// Una fila del listado: el pedido sin sus platos (el detalle completo es GET /api/pedidos/{id}).

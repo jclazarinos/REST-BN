@@ -22,10 +22,32 @@ public class Pedido : Entidad
     }
 
     /// <summary>
-    /// Abre un pedido. El número (RN-70) lo da el contador del local y día antes de llamar aquí.
-    /// RN-27: Salon exige mesa; los demás tipos no llevan.
+    /// Abre un pedido de salón o para llevar. El número (RN-70) lo da el contador del local y día antes de llamar aquí.
+    /// RN-27: Salon exige mesa; los demás tipos no llevan. Delivery tiene su propia fábrica (RN-36).
     /// </summary>
     public static Pedido Abrir(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId, string? observaciones)
+    {
+        if (tipo == TipoPedido.Delivery)
+        {
+            throw new ReglaDominioException("Un pedido de delivery se abre con su entrega (AbrirDelivery).");
+        }
+
+        return Nuevo(localId, fecha, numero, tipo, mesaId, meseroId, observaciones);
+    }
+
+    /// <summary>
+    /// RN-36: un pedido Delivery nace junto con su entrega Pendiente, en el mismo objeto y la misma transacción.
+    /// Así no existe un delivery sin dirección ni una entrega huérfana.
+    /// </summary>
+    public static Pedido AbrirDelivery(Guid localId, DateOnly fecha, int numero, Guid meseroId, string? observaciones,
+        DatosEntrega datos, string? proveedor, decimal? costoEnvio)
+    {
+        var pedido = Nuevo(localId, fecha, numero, TipoPedido.Delivery, null, meseroId, observaciones);
+        pedido.Entrega = new Entrega(datos, proveedor, costoEnvio);
+        return pedido;
+    }
+
+    private static Pedido Nuevo(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId, string? observaciones)
     {
         if (tipo == TipoPedido.Salon && mesaId is null)
         {
@@ -82,6 +104,9 @@ public class Pedido : Entidad
 
     public IReadOnlyCollection<PedidoDetalle> Detalles => _detalles;
 
+    /// <summary>Solo en pedidos Delivery (RN-36). Para modificar el pedido hay que cargarla (Include).</summary>
+    public Entrega? Entrega { get; private set; }
+
     /// <summary>Ocupa la mesa: Abierto o PorCobrar (RN-25, RN-64).</summary>
     public bool EstaActivo => Estado is EstadoPedido.Abierto or EstadoPedido.PorCobrar;
 
@@ -98,6 +123,8 @@ public class Pedido : Entidad
         {
             throw new ReglaDominioException($"Solo se agregan platos a un pedido abierto (este está {Estado}).");
         }
+
+        ExigirEntregaSinDespachar("agregar platos");
 
         var detalle = new PedidoDetalle(productoId, cantidad, precioUnitario,
             string.IsNullOrWhiteSpace(nota) ? null : nota.Trim(), requiereCocina, ahora);
@@ -137,6 +164,19 @@ public class Pedido : Entidad
             throw new ReglaDominioException("Indica el motivo de la cancelación.");
         }
 
+        // RN-77: si la comida ya salió (EnCamino) o llegó (Entregado), no hay nada que cancelar. Tras un Fallido, sí.
+        var entrega = EntregaCargada();
+        if (entrega?.Estado is EstadoEntrega.EnCamino or EstadoEntrega.Entregado)
+        {
+            throw new ReglaDominioException($"La entrega está {entrega.Estado}: el pedido ya no se puede cancelar.");
+        }
+
+        // RN-74: la entrega pendiente se cancela con su pedido. Todo se validó antes de tocar nada.
+        if (entrega?.EstaPendiente == true)
+        {
+            entrega.Cancelar();
+        }
+
         foreach (var detalle in _detalles.Where(d => d.EstadoCocina is not (EstadoCocina.Entregado or EstadoCocina.Cancelado)))
         {
             detalle.Cancelar(motivo);
@@ -154,6 +194,8 @@ public class Pedido : Entidad
         {
             throw new ReglaDominioException($"El pedido ya está {Estado}: no se puede modificar.");
         }
+
+        ExigirEntregaSinDespachar("quitar platos");
 
         var detalle = PlatoDe(detalleId);
 
@@ -183,6 +225,78 @@ public class Pedido : Entidad
         var detalle = PlatoDe(detalleId);
         detalle.Entregar(ahora);
         return detalle;
+    }
+
+    // ---------- Delivery (la entrega solo cambia a través del pedido: RN-73) ----------
+
+    /// <summary>
+    /// CU-26. RN-75: sale con todo Listo y al menos un plato. RN-76: los platos Listo pasan a Entregado (salen del pase),
+    /// porque en delivery no hay un mesero que los lleve a la mesa. El estado del pedido no importa: puede estar pagado.
+    /// </summary>
+    public void Despachar(string? proveedor, decimal? costoEnvio, DateTime ahora)
+    {
+        var entrega = EntregaRequerida();
+
+        // Si ya no está Pendiente, el mensaje correcto es el del ciclo de la entrega (lo da Entrega.Despachar).
+        if (entrega.EstaPendiente)
+        {
+            var vivos = _detalles.Where(d => !d.EstaCancelado).ToList();
+            if (vivos.Count == 0)
+            {
+                throw new ReglaDominioException("El pedido no tiene platos: no hay nada que despachar.");
+            }
+
+            var enCocina = vivos.Count(d => d.EstadoCocina is EstadoCocina.Pendiente or EstadoCocina.EnPreparacion);
+            if (enCocina > 0)
+            {
+                throw new ReglaDominioException(
+                    enCocina == 1 ? "Falta 1 plato por salir de cocina." : $"Faltan {enCocina} platos por salir de cocina.");
+            }
+        }
+
+        entrega.Despachar(proveedor, costoEnvio, ahora);
+
+        foreach (var plato in _detalles.Where(d => d.EstadoCocina == EstadoCocina.Listo))
+        {
+            plato.Entregar(ahora);
+        }
+    }
+
+    /// <summary>CU-27 y RN-74: el repartidor llegó.</summary>
+    public void ConfirmarEntrega(DateTime ahora) => EntregaRequerida().ConfirmarEntrega(ahora);
+
+    /// <summary>CU-27, RN-74 y RN-78: no se pudo entregar. El pedido queda para cancelarlo o cobrarlo según se decida.</summary>
+    public void RegistrarFallo(string motivo) => EntregaRequerida().RegistrarFallo(motivo);
+
+    /// <summary>CU-45: corregir dirección o teléfono antes de despachar.</summary>
+    public void CorregirEntrega(DatosEntrega datos) => EntregaRequerida().Corregir(datos);
+
+    private Entrega EntregaRequerida() =>
+        EntregaCargada() ?? throw new ReglaDominioException("Este pedido no es de delivery.");
+
+    /// <summary>
+    /// La entrega de un pedido Delivery. Si es Delivery y no vino cargada, el pedido se está modificando sin su agregado
+    /// completo: es un error de programación (como modificar un plato sin su pedido), no del usuario.
+    /// </summary>
+    private Entrega? EntregaCargada()
+    {
+        if (Tipo != TipoPedido.Delivery)
+        {
+            return null;
+        }
+
+        return Entrega ?? throw new InvalidOperationException(
+            "Un pedido Delivery se modifica con su entrega cargada: agrega Include(p => p.Entrega).");
+    }
+
+    /// <summary>RN-77: con la entrega despachada (o cerrada) los platos ya no cambian.</summary>
+    private void ExigirEntregaSinDespachar(string accion)
+    {
+        var entrega = EntregaCargada();
+        if (entrega is not null && !entrega.EstaPendiente)
+        {
+            throw new ReglaDominioException($"La entrega está {entrega.Estado}: ya no se pueden {accion}.");
+        }
     }
 
     private PedidoDetalle PlatoDe(Guid detalleId) =>

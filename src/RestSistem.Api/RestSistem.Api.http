@@ -299,3 +299,61 @@ Content-Type: application/json
 {
   "estado": "EnPreparacion"
 }
+
+### ---------- Delivery del local de la sesión (delivery.gestionar: Cajero, Administrador de local) ----------
+### Registrar un delivery con su entrega (la sede debe tener delivery_habilitado → si no, 422). Al menos un plato
+POST {{host}}/api/delivery
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "direccion": "Av. Arequipa 123, Lince",
+  "referencia": "Puerta verde, frente al parque",
+  "nombreContacto": "Ana Pérez",
+  "telefonoContacto": "987 654 321",
+  "detalles": [
+    { "productoId": "pega-aqui-id-del-producto", "cantidad": 2, "nota": "sin ají" }
+  ]
+}
+
+### Panel de delivery: entregas con cuántos platos siguen en cocina (filtros: estado, fecha)
+GET {{host}}/api/delivery?estado=Pendiente
+Authorization: Bearer {{token}}
+
+### Un delivery con sus platos y su entrega
+GET {{host}}/api/delivery/pega-aqui-id-del-pedido
+Authorization: Bearer {{token}}
+
+### Corregir dirección o teléfono (solo Pendiente; reemplazo completo)
+PUT {{host}}/api/delivery/pega-aqui-id-del-pedido/entrega
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "direccion": "Jr. Lampa 456, Cercado",
+  "nombreContacto": "Ana Pérez",
+  "telefonoContacto": "+51 912 345 678"
+}
+
+### Despachar: exige todo Listo (si no, 422); los platos pasan a Entregado. El cuerpo puede ir vacío
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/despachar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "proveedor": "InDrive",
+  "costoEnvio": 8.50
+}
+
+### Confirmar que llegó: EnCamino → Entregado
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/entregado
+Authorization: Bearer {{token}}
+
+### No se pudo entregar: EnCamino → Fallido (motivo obligatorio). Después se puede cancelar el pedido
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/fallido
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Cliente no contesta"
+}

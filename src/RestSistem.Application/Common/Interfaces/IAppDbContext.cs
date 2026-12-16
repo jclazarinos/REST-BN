@@ -30,5 +30,8 @@ public interface IAppDbContext
     DbSet<PedidoDetalle> PedidoDetalles { get; }
     DbSet<ContadorPedido> ContadoresPedido { get; }
 
+    // Delivery
+    DbSet<Entrega> Entregas { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

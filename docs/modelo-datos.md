@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3.3** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v3.4** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -209,8 +209,17 @@ Cancelar un plato: si está `Pendiente`, basta `pedidos.crear`; si está `EnPrep
 
 ### 🆕 `entregas`: delivery, 1:1 con pedidos de tipo Delivery
 pedido_id FK **único** (Cascade) · direccion varchar(250) · referencia varchar(200) NULL · nombre_contacto varchar(100) ·
-telefono_contacto varchar(20) · proveedor varchar(50) ("InDrive") · costo_envio numeric(10,2) NULL ·
-estado (`Pendiente → EnCamino → Entregado` · `Fallido`) · despachado_en / entregado_en NULL.
+telefono_contacto varchar(20) · proveedor varchar(50) ("InDrive" por defecto) · costo_envio numeric(10,2) NULL ·
+estado (`Pendiente → EnCamino → Entregado` · `Fallido` · `Cancelada`) · motivo_fallo varchar(200) NULL · despachado_en / entregado_en NULL.
+
+🆕 v3.4 (2026-12-15, migración `AgregarEntregas`), reglas:
+- **Parte del agregado `Pedido`:** la entrega nace con el pedido (`Pedido.AbrirDelivery`, `POST /api/delivery`) y solo cambia a través de él, así la concurrencia optimista del pedido (`xmin`, RN-73) también la cubre. Solo los pedidos `Delivery` tienen entrega, y todos la tienen. Se activa por sede: `locales.delivery_habilitado` (422 al registrar).
+- **Ciclo (RN-74), solo hacia adelante:** `Pendiente → EnCamino` (despachar) `→ Entregado | Fallido`. `Pendiente → Cancelada` solo al cancelar el pedido. Los tres finales no cambian (422).
+- **Despachar (RN-75, RN-76):** exige al menos un plato y todos los no cancelados `Listo` (422); al despachar, esos platos pasan a `Entregado` (salen del pase).
+- **Despachado, los platos no cambian (RN-77):** con la entrega fuera de `Pendiente` no se agregan ni quitan platos (422); con `EnCamino` o `Entregado` tampoco se cancela el pedido. Tras un `Fallido` sí se puede cancelar.
+- CHECK `ck_entregas_motivo_fallo`: motivo_fallo obligatorio si `Fallido` (RN-78). CHECK `ck_entregas_costo_envio`: `costo_envio >= 0`.
+- **El costo de envío no suma al total del pedido** (RN-79): lo cobra el repartidor al cliente; es informativo.
+- Sin índice extra: el panel (`GET /api/delivery`) parte de `pedidos` del local (`tipo = 'Delivery'`) y une por `pedido_id` (único).
 
 ---
 

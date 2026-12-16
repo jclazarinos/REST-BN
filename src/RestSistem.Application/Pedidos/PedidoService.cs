@@ -31,6 +31,7 @@ internal sealed class PedidoService(
     IAppDbContext db,
     IUsuarioActual actual,
     INumeradorPedidos numerador,
+    PlatosDelPedido platos,
     TimeProvider reloj) : IPedidoService
 {
     /// <summary>
@@ -56,12 +57,12 @@ internal sealed class PedidoService(
             pedidos = pedidos.Where(p => p.Fecha == fecha);
         }
 
-        return await Resumir(pedidos.OrderByDescending(p => p.Fecha).ThenByDescending(p => p.Numero))
+        return await PedidoProyecciones.Resumir(pedidos.OrderByDescending(p => p.Fecha).ThenByDescending(p => p.Numero))
             .PaginarAsync(query, ct);
     }
 
     public async Task<PedidoDto> ObtenerAsync(Guid id, CancellationToken ct) =>
-        await Proyectar(Visibles().Where(p => p.Id == id)).FirstOrDefaultAsync(ct)
+        await PedidoProyecciones.Proyectar(Visibles().Where(p => p.Id == id)).FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Pedido", id);
 
     /// <summary>CU-17: abre un pedido de salón o para llevar, con o sin platos.</summary>
@@ -82,12 +83,12 @@ internal sealed class PedidoService(
         }
 
         var hoy = reloj.HoyEnLima();
-        var ofertas = await OfertasDisponiblesAsync(localId, request.Detalles, hoy, ct);
+        var ofertas = await platos.OfertasDisponiblesAsync(localId, request.Detalles, hoy, ct);
 
         // El número se pide al final, cuando todo lo validable ya se validó: así casi nunca se desperdicia uno.
         var numero = await numerador.SiguienteAsync(localId, hoy, ct);
         var pedido = Pedido.Abrir(localId, hoy, numero, tipo, request.MesaId, actual.Id, request.Observaciones);
-        AgregarLineas(pedido, request.Detalles, ofertas);
+        platos.Agregar(pedido, request.Detalles, ofertas);
 
         db.Pedidos.Add(pedido);
         await db.SaveChangesAsync(ct); // si otro mesero ganó la mesa en este instante: 409 (lo traduce AppDbContext)
@@ -99,8 +100,8 @@ internal sealed class PedidoService(
     {
         var pedido = await CargarAsync(id, ct);
 
-        var ofertas = await OfertasDisponiblesAsync(pedido.LocalId, request.Detalles, reloj.HoyEnLima(), ct);
-        AgregarLineas(pedido, request.Detalles, ofertas);
+        var ofertas = await platos.OfertasDisponiblesAsync(pedido.LocalId, request.Detalles, reloj.HoyEnLima(), ct);
+        platos.Agregar(pedido, request.Detalles, ofertas);
 
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(pedido.Id, ct);
@@ -181,9 +182,12 @@ internal sealed class PedidoService(
 
     // ---------- Reglas que necesitan la BD o la sesión ----------
 
-    /// <summary>El pedido visible para la sesión con sus platos, para modificarlo (con tracking). Ajeno o inexistente: 404.</summary>
+    /// <summary>
+    /// El pedido visible para la sesión con su agregado completo (platos y, si es delivery, su entrega: RN-77 la consulta),
+    /// para modificarlo (con tracking). Ajeno o inexistente: 404.
+    /// </summary>
     private async Task<Pedido> CargarAsync(Guid id, CancellationToken ct) =>
-        await Visibles().Include(p => p.Detalles).FirstOrDefaultAsync(p => p.Id == id, ct)
+        await Visibles().Include(p => p.Detalles).Include(p => p.Entrega).FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NoEncontradoException("Pedido", id);
 
     private Guid LocalDeLaSesion() =>
@@ -244,100 +248,4 @@ internal sealed class PedidoService(
             throw new ConflictoException($"La mesa {mesa.Numero} ya tiene un pedido abierto.");
         }
     }
-
-    private sealed record Oferta(Guid ProductoId, decimal Precio, bool RequiereCocina);
-
-    /// <summary>
-    /// RN-24: cada producto pedido debe estar en la carta de HOY de esta sede: publicado y visible, producto y categoría
-    /// activos, y no agotado hoy. Es la misma regla que GET /api/carta. Si alguno falla, se rechaza todo y se nombran.
-    /// </summary>
-    private async Task<Dictionary<Guid, Oferta>> OfertasDisponiblesAsync(
-        Guid localId, IReadOnlyCollection<DetallePedidoRequest> lineas, DateOnly hoy, CancellationToken ct)
-    {
-        var ids = lineas.Select(l => l.ProductoId!.Value).Distinct().ToList();
-        if (ids.Count == 0)
-        {
-            return [];
-        }
-
-        var ofertas = await db.ProductoLocales.AsNoTracking()
-            .Where(pl => pl.LocalId == localId && ids.Contains(pl.ProductoId)
-                && pl.Visible && pl.Producto.Activo && pl.Producto.Categoria.Activa
-                && pl.AgotadoEl != hoy) // EF traduce el != con nulos: "agotado_el <> hoy OR agotado_el IS NULL"
-            .Select(pl => new Oferta(pl.ProductoId, pl.Precio, pl.Producto.RequiereCocina))
-            .ToDictionaryAsync(o => o.ProductoId, ct);
-
-        var faltan = ids.Where(id => !ofertas.ContainsKey(id)).ToList();
-        if (faltan.Count > 0)
-        {
-            var nombres = await db.Productos.AsNoTracking()
-                .Where(p => faltan.Contains(p.Id)).OrderBy(p => p.Nombre).Select(p => p.Nombre).ToListAsync(ct);
-            var desconocidos = faltan.Count - nombres.Count;
-            if (desconocidos > 0)
-            {
-                nombres.Add($"{desconocidos} producto(s) inexistente(s)");
-            }
-
-            throw new ReglaNegocioException($"No están disponibles hoy en este local: {string.Join(", ", nombres)}.");
-        }
-
-        return ofertas;
-    }
-
-    /// <summary>RN-28: el precio se copia de la sede en este momento; RN-66: la entidad decide si nace Listo.</summary>
-    private void AgregarLineas(Pedido pedido, IEnumerable<DetallePedidoRequest> lineas, Dictionary<Guid, Oferta> ofertas)
-    {
-        var ahora = reloj.GetUtcNow().UtcDateTime;
-        foreach (var linea in lineas)
-        {
-            var oferta = ofertas[linea.ProductoId!.Value];
-            pedido.AgregarDetalle(oferta.ProductoId, linea.Cantidad, oferta.Precio, linea.Nota, oferta.RequiereCocina, ahora);
-        }
-    }
-
-    // ---------- Lectura ----------
-
-    /// <summary>
-    /// Una consulta con los platos anidados. El subtotal se suma aquí con la misma regla que Pedido.Subtotal() (RN-31):
-    /// solo platos no cancelados.
-    /// </summary>
-    private static IQueryable<PedidoDto> Proyectar(IQueryable<Pedido> pedidos) =>
-        pedidos.AsNoTracking().Select(p => new PedidoDto(
-            p.Id,
-            p.Fecha,
-            p.Numero,
-            p.Tipo,
-            p.Estado,
-            p.MesaId,
-            p.Mesa != null ? p.Mesa.Numero : null,
-            p.MeseroId,
-            p.Mesero.Nombre,
-            p.Observaciones,
-            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario),
-            p.Descuento,
-            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
-            p.CreadoEn,
-            p.Detalles
-                .OrderBy(d => d.CreadoEn).ThenBy(d => d.Id)
-                .Select(d => new PedidoDetalleDto(d.Id, d.ProductoId, d.Producto.Nombre, d.Cantidad, d.PrecioUnitario,
-                    d.Cantidad * d.PrecioUnitario, d.Nota, d.EstadoCocina, d.MotivoCancelacion))
-                .ToList()));
-
-    /// <summary>Fila del listado: sin los platos, pero con el mismo subtotal y total que Proyectar (RN-31).</summary>
-    private static IQueryable<PedidoResumenDto> Resumir(IQueryable<Pedido> pedidos) =>
-        pedidos.AsNoTracking().Select(p => new PedidoResumenDto(
-            p.Id,
-            p.Fecha,
-            p.Numero,
-            p.Tipo,
-            p.Estado,
-            p.MesaId,
-            p.Mesa != null ? p.Mesa.Numero : null,
-            p.MeseroId,
-            p.Mesero.Nombre,
-            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad),
-            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario),
-            p.Descuento,
-            p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
-            p.CreadoEn));
 }
