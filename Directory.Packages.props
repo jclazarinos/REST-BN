@@ -15,6 +15,12 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
+    <!--
+      CQRS (RN-113): despachador de commands y queries. Mediator de martinothamar (MIT), no MediatR (licencia comercial desde 2025).
+      El generador escribe el despachador al compilar: un command sin handler no compila. Las dos versiones van juntas.
+    -->
+    <PackageVersion Include="Mediator.Abstractions" Version="3.0.2" />
+    <PackageVersion Include="Mediator.SourceGenerator" Version="3.0.2" />
     <!-- Seguridad -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <!-- API -->

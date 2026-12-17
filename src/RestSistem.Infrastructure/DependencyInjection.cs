@@ -27,6 +27,7 @@ public static class DependencyInjection
             options.UseNpgsql(cadena).UseSnakeCaseNamingConvention();
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ILecturaDb, LecturaDb>(); // RN-114: el lado de lectura de CQRS, sobre el mismo contexto
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
         services.AddScoped<INumeradorPedidos, NumeradorPedidos>();

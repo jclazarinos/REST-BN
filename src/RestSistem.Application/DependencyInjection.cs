@@ -28,6 +28,10 @@ public static class DependencyInjection
     {
         services.AddSingleton(TimeProvider.System);
 
+        // CQRS (RN-113): el generador de Mediator escribe este AddMediator al compilar, con todos los handlers de este
+        // proyecto. Scoped y no Singleton (su valor por defecto): los handlers dependen del AppDbContext de la petición.
+        services.AddMediator(o => o.ServiceLifetime = ServiceLifetime.Scoped);
+
         // Acceso
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUsuarioService, UsuarioService>();

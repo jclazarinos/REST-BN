@@ -2,6 +2,12 @@
   <!-- Aplicación: casos de uso (servicios), DTOs e interfaces. Depende solo de Domain. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <!-- CQRS (RN-113): las interfaces (ICommand, IQuery, IMediator) y el generador del despachador, que solo actúa al compilar. -->
+    <PackageReference Include="Mediator.Abstractions" />
+    <PackageReference Include="Mediator.SourceGenerator">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\RestSistem.Domain\RestSistem.Domain.csproj" />
