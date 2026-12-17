@@ -1,9 +1,12 @@
+using Mediator;
+
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Common.Tiempo;
+using RestSistem.Application.Pedidos.Consultas;
 using RestSistem.Domain.Entities;
 using RestSistem.Domain.Seguridad;
 
@@ -23,6 +26,9 @@ public interface IPedidoService
 }
 
 /// <summary>
+/// TEMPORAL (migración a CQRS, bloques 2 y 3): las lecturas ya delegan en las queries de Pedidos/Consultas a través del
+/// mediator, así los tests de integración recorren los handlers nuevos. En el bloque 4 el controller usa IMediator y
+/// este servicio se borra.
 /// Pedidos del local de la sesión. Reparto del trabajo:
 /// el servicio resuelve lo que necesita la BD o la sesión (local, permisos, mesa, carta, número del día);
 /// la entidad Pedido custodia su propio ciclo (solo Abierto admite platos, salón con mesa, etc.).
@@ -32,38 +38,16 @@ internal sealed class PedidoService(
     IUsuarioActual actual,
     INumeradorPedidos numerador,
     PlatosDelPedido platos,
-    TimeProvider reloj) : IPedidoService
+    TimeProvider reloj,
+    ISender mediator) : IPedidoService
 {
-    /// <summary>
-    /// CU-19: pedidos visibles para la sesión (su local; sin ver_todos, solo los propios), del más reciente al más antiguo.
-    /// Filtra, ordena, cuenta y pagina en la BD.
-    /// </summary>
-    public async Task<ResultadoPaginado<PedidoResumenDto>> ListarAsync(ListarPedidosQuery query, CancellationToken ct)
-    {
-        var pedidos = Visibles();
+    /// <summary>CU-19 (listar): delega en ListarPedidosQuery (RN-114).</summary>
+    public async Task<ResultadoPaginado<PedidoResumenDto>> ListarAsync(ListarPedidosQuery query, CancellationToken ct) =>
+        await mediator.Send(query, ct);
 
-        if (query.Estado is { } estado)
-        {
-            pedidos = pedidos.Where(p => p.Estado == estado);
-        }
-
-        if (query.MesaId is { } mesaId)
-        {
-            pedidos = pedidos.Where(p => p.MesaId == mesaId);
-        }
-
-        if (query.Fecha is { } fecha)
-        {
-            pedidos = pedidos.Where(p => p.Fecha == fecha);
-        }
-
-        return await PedidoProyecciones.Resumir(pedidos.OrderByDescending(p => p.Fecha).ThenByDescending(p => p.Numero))
-            .PaginarAsync(query, ct);
-    }
-
+    /// <summary>CU-19 (ver uno): delega en ObtenerPedidoQuery (RN-114). Los commands de abajo también responden con ella.</summary>
     public async Task<PedidoDto> ObtenerAsync(Guid id, CancellationToken ct) =>
-        await PedidoProyecciones.Proyectar(Visibles().Where(p => p.Id == id)).FirstOrDefaultAsync(ct)
-            ?? throw new NoEncontradoException("Pedido", id);
+        await mediator.Send(new ObtenerPedidoQuery(id), ct);
 
     /// <summary>CU-17: abre un pedido de salón o para llevar, con o sin platos.</summary>
     public async Task<PedidoDto> CrearAsync(CrearPedidoRequest request, CancellationToken ct)

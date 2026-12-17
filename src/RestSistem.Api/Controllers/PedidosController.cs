@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Pedidos;
+using RestSistem.Application.Pedidos.Consultas;
 using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Api.Controllers;
