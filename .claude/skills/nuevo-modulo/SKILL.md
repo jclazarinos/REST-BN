@@ -1,6 +1,6 @@
 ---
 name: nuevo-modulo
-description: Crea un módulo CRUD completo en el backend (entidad, configuración EF, migración, DTOs, servicio, controller y tests de integración) siguiendo el patrón de Categorias. Úsala cuando el usuario pida agregar una entidad, un recurso o un endpoint nuevo (por ejemplo Productos, Mesas, Pedidos).
+description: Crea un módulo CRUD completo en el backend (entidad, configuración EF, migración, DTOs, commands y queries con Mediator, controller y tests de integración) siguiendo el patrón de Categorias. Úsala cuando el usuario pida agregar una entidad, un recurso o un endpoint nuevo (por ejemplo Productos, Mesas, Pedidos).
 argument-hint: <NombreEntidad> [descripción de campos y reglas]
 ---
 
@@ -30,13 +30,15 @@ Propón un diseño corto (tabla de campos + endpoints + roles) y espera el OK si
 - `Persistence/Configurations/<Entidad>Configuration.cs`: `ToTable("<plural_snake>")`, `HasMaxLength`, índices (únicos y de búsqueda), FK con `OnDelete` explícito, enums con `HasConversion<string>()` y `decimal` con `HasPrecision(10, 2)`.
 - Agrega el `DbSet` en `Application/Common/Interfaces/IAppDbContext.cs` **y** en `Infrastructure/Persistence/AppDbContext.cs`.
 
-## 3. Application (`Application/<Plural>/`)
-- `<Entidad>Dtos.cs`: `<Entidad>Dto` con `Desde()`, `Crear<Entidad>Request`, `Actualizar<Entidad>Request` (DataAnnotations que reutilicen las constantes de la entidad) y `Listar<Plural>Query : PaginacionQuery` con filtros.
-- `<Entidad>Service.cs`: la interfaz `I<Entidad>Service` + una clase `internal sealed`. En lecturas usa `AsNoTracking()` y `Select` a DTO. Usa `PaginarAsync`. Si no encuentra algo, lanza `NoEncontradoException`; si hay duplicados, `ConflictoException`; si se viola una regla, `ReglaNegocioException`. Verifica que las FK referenciadas existan (si no, `NoEncontradoException`).
-- Regístralo en `Application/DependencyInjection.cs`.
+## 3. Application (`Application/<Plural>/`): CQRS con Mediator (RN-113 a RN-116, ver CLAUDE.md)
+- `<Entidad>Dtos.cs`: `<Entidad>Dto` con `Desde()` y `Proyeccion` (la misma forma como `Expression`, para proyectar en la BD), `Crear<Entidad>Request` y `Actualizar<Entidad>Request` (DataAnnotations que reutilicen las constantes de la entidad). Los Request son el contrato HTTP.
+- `Consultas/Listar<Plural>.cs`: `Listar<Plural>Query : PaginacionQuery, IQuery<ResultadoPaginado<<Entidad>Dto>>` con los filtros + su handler. `Consultas/Obtener<Entidad>.cs`: `Obtener<Entidad>Query(Guid Id) : IQuery<<Entidad>Dto>` + handler. Las queries leen SOLO con `ILecturaDb` (agrega allí y en `Infrastructure/Persistence/LecturaDb.cs` la entidad nueva, con `AsNoTracking()`), proyectan con `Proyeccion` y paginan con `PaginarAsync`.
+- `Comandos/Crear<Entidad>.cs`, `Actualizar<Entidad>.cs`, `Eliminar<Entidad>.cs`: el command envuelve el Request (y el id de la ruta): `Actualizar<Entidad>Command(Guid Id, Actualizar<Entidad>Request Datos) : ICommand<<Entidad>Dto>`; eliminar es `ICommand` (devuelve `Unit`). Escriben con `IAppDbContext` y llaman a `SaveChangesAsync` ellos mismos. Reglas que comparten varios commands: `Comandos/Reglas<Entidad>.cs`.
+- Handlers `internal sealed`, con `ValueTask`. Si no encuentra algo, lanza `NoEncontradoException`; si hay duplicados, `ConflictoException`; si se viola una regla, `ReglaNegocioException`. Verifica que las FK referenciadas existan (si no, `NoEncontradoException`).
+- No se registra nada: `AddMediator` encuentra los handlers al compilar (un mensaje sin handler no compila).
 
 ## 4. Api
-- `Controllers/<Plural>Controller.cs`: ruta `api/<plural-kebab>`, `[Authorize]` a nivel de clase y `[Authorize(Policy = Permisos.X)]` en cada acción protegida (nunca `Roles`). Si el permiso no existe, agrégalo a `Domain/Seguridad/Permisos.cs` (constante + `Catalogo`) y dile al usuario qué roles base deberían tenerlo. `ProducesResponseType` para cada código. POST devuelve `CreatedAtRoute` y DELETE devuelve `NoContent`. Sin lógica y sin try/catch.
+- `Controllers/<Plural>Controller.cs`: ruta `api/<plural-kebab>`, `[Authorize]` a nivel de clase y `[Authorize(Policy = Permisos.X)]` en cada acción protegida (nunca `Roles`). Si el permiso no existe, agrégalo a `Domain/Seguridad/Permisos.cs` (constante + `Catalogo`) y dile al usuario qué roles base deberían tenerlo. `ProducesResponseType` para cada código. POST devuelve `CreatedAtRoute` y DELETE devuelve `NoContent`. Recibe solo `IMediator` y cada acción hace `await mediator.Send(...)` con su query o su command. Sin lógica y sin try/catch.
 
 ## 5. Migración
 Usa la skill `/nueva-migracion Agregar<Plural>` (genera la migración y la revisa).

@@ -25,14 +25,36 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 | Proyecto | Contiene | NO debe |
 |---|---|---|
 | `Domain` | Entidades, enums, reglas puras | Depender de nada (ni EF, ni ASP.NET) |
-| `Application` | Servicios (casos de uso), DTOs, interfaces, excepciones | Conocer Npgsql, HTTP o controllers |
+| `Application` | Casos de uso (commands y queries con Mediator; servicios en los módulos aún no migrados), DTOs, interfaces, excepciones | Conocer Npgsql, HTTP o controllers |
 | `Infrastructure` | `AppDbContext`, configuraciones EF, migraciones, JWT, hashing | Tener lógica de negocio |
 | `Api` | Controllers, manejador de excepciones, `Program.cs` | Tener lógica de negocio ni acceder a `DbContext` |
 
 **Módulo de referencia: `Categorias`.** Para crear un módulo nuevo, copia su patrón (usa la skill `/nuevo-modulo`):
 `Domain/Entities/Categoria.cs` → `Infrastructure/Persistence/Configurations/CategoriaConfiguration.cs` →
-`Application/Categorias/{CategoriaDtos,CategoriaService}.cs` → `Api/Controllers/CategoriasController.cs` →
+`Application/Categorias/{CategoriaDtos.cs, Consultas/*.cs, Comandos/*.cs}` → `Api/Controllers/CategoriasController.cs` →
 `tests/RestSistem.IntegrationTests/CategoriasTests.cs`.
+
+### CQRS con Mediator (RN-113 a RN-116; piloto: Categorias)
+
+`Categorias` ya usa CQRS ligero; los demás módulos siguen con su servicio (`IXxxService`) hasta que migren, uno por rama.
+Mismo PostgreSQL y mismo `AppDbContext`: solo se separan los caminos de lectura y de escritura.
+
+- **Un caso de uso, un archivo** con su mensaje y su handler: `Application/<Módulo>/Consultas/ListarX.cs`
+  (`record ... : IQuery<T>` + `internal sealed class ...Handler : IQueryHandler<,>`) y `Comandos/CrearX.cs`
+  (`ICommand<T>` o `ICommand` sin resultado, que devuelve `Unit`). Los handlers devuelven `ValueTask`.
+- **Despachador:** librería `Mediator` (martinothamar, MIT, generada al compilar; **no MediatR**). El controller solo recibe
+  `IMediator` y hace `await mediator.Send(...)`. `AddMediator` (en `Application/DependencyInjection.cs`) registra todos los
+  handlers como **Scoped** porque dependen del `AppDbContext`: no se registran a mano.
+- **Las queries solo leen** con `ILecturaDb` (cada propiedad ya trae `AsNoTracking` y no hay `SaveChangesAsync`); proyectan
+  con una expresión compartida (`CategoriaDto.Proyeccion`). Al migrar un módulo, agrega a `ILecturaDb` y a `LecturaDb` las
+  entidades que lean sus queries. Los **commands** escriben con `IAppDbContext`.
+- **Guardado explícito:** cada command llama a `SaveChangesAsync` por su cuenta. Ningún behavior del pipeline guarda ni
+  abre transacciones (rompería la emisión de comprobantes, que llama a SUNAT fuera de la transacción del correlativo).
+- **El contrato HTTP no cambia:** el `Request` sigue siendo el cuerpo HTTP (con sus DataAnnotations) y el command lo envuelve
+  junto con el id de la ruta (`ActualizarCategoriaCommand(Guid Id, ActualizarCategoriaRequest Datos)`). Una query sin datos de
+  ruta puede ser el propio objeto del query string (`ListarCategoriasQuery : PaginacionQuery, IQuery<...>`).
+  Al migrar un módulo, compara `/openapi/v1.json` antes y después: debe salir idéntico.
+- Las excepciones de negocio y `ManejadorExcepciones` siguen igual (el Result pattern está pospuesto).
 
 ## Reglas del proyecto
 

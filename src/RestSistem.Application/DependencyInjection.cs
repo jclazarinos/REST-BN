@@ -4,7 +4,6 @@ using RestSistem.Application.Auth;
 using RestSistem.Application.Caja;
 using RestSistem.Application.Clientes;
 using RestSistem.Application.Carta;
-using RestSistem.Application.Categorias;
 using RestSistem.Application.Cocina;
 using RestSistem.Application.Comprobantes;
 using RestSistem.Application.Delivery;
@@ -38,8 +37,7 @@ public static class DependencyInjection
         services.AddScoped<ILocalService, LocalService>();
         services.AddScoped<IRolService, RolService>();
 
-        // Carta
-        services.AddScoped<ICategoriaService, CategoriaService>();
+        // Carta (las categorías ya no tienen servicio: sus handlers los registra AddMediator)
         services.AddScoped<IProductoService, ProductoService>();
         services.AddScoped<ICartaService, CartaService>();
 

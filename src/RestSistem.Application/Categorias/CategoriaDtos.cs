@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using RestSistem.Application.Common.Models;
+using System.Linq.Expressions;
+
 using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Categorias;
@@ -16,6 +17,10 @@ public sealed record CategoriaDto(
 {
     public static CategoriaDto Desde(Categoria c) =>
         new(c.Id, c.Nombre, c.Descripcion, c.Orden, c.Activa, c.CreadoEn, c.ActualizadoEn);
+
+    /// <summary>La misma forma que Desde, como expresión: EF la traduce a SQL (las queries proyectan en la BD).</summary>
+    public static readonly Expression<Func<Categoria, CategoriaDto>> Proyeccion =
+        c => new CategoriaDto(c.Id, c.Nombre, c.Descripcion, c.Orden, c.Activa, c.CreadoEn, c.ActualizadoEn);
 }
 
 public sealed record CrearCategoriaRequest
@@ -42,13 +47,4 @@ public sealed record ActualizarCategoriaRequest
     public int Orden { get; init; }
 
     public bool Activa { get; init; } = true;
-}
-
-/// <summary>Filtros del listado: ?buscar=beb&amp;soloActivas=true&amp;pagina=1&amp;tamano=20</summary>
-public sealed record ListarCategoriasQuery : PaginacionQuery
-{
-    [StringLength(80)]
-    public string? Buscar { get; init; }
-
-    public bool? SoloActivas { get; init; }
 }
