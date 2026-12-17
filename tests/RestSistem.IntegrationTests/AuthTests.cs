@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+
 using RestSistem.Application.Auth;
 using RestSistem.Application.Usuarios;
-using RestSistem.Domain.Enums;
 using RestSistem.IntegrationTests.Infraestructura;
 
 namespace RestSistem.IntegrationTests;
@@ -25,7 +25,7 @@ public sealed class AuthTests(ApiFactory api)
 
         Assert.False(string.IsNullOrWhiteSpace(auth.AccessToken));
         Assert.False(string.IsNullOrWhiteSpace(auth.RefreshToken));
-        Assert.Equal(RolLegacy.Admin, auth.Usuario.Rol);
+        Assert.True(auth.Usuario.EsSuperAdmin);
     }
 
     [Fact]
@@ -92,17 +92,12 @@ public sealed class AuthTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Usuarios_solo_accesible_para_admin()
+    public async Task Usuarios_requiere_el_permiso_usuarios_gestionar()
     {
-        var admin = await api.CrearClienteAutenticadoAsync();
-        var email = $"mesero-{Guid.NewGuid():N}@test.local";
-        var crear = await admin.PostAsJsonAsync("/api/usuarios",
-            new { nombre = "Mesero Test", email, password = "Mesero123!", rol = "Mesero" });
-        Assert.Equal(HttpStatusCode.Created, crear.StatusCode);
+        var mesero = await api.CrearClientePersonalAsync("Mesero");
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
 
-        var mesero = await api.CrearClienteAutenticadoAsync(email, "Mesero123!");
-        var resp = await mesero.GetAsync("/api/usuarios");
-
-        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await mesero.GetAsync("/api/usuarios")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminLocal.GetAsync("/api/usuarios")).StatusCode);
     }
 }

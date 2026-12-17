@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Common.Models;
+using RestSistem.Domain.Entities;
 using RestSistem.IntegrationTests.Infraestructura;
 
 namespace RestSistem.IntegrationTests;
@@ -124,13 +126,39 @@ public sealed class CategoriasTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
     }
 
-    private async Task<HttpClient> CrearClienteMeseroAsync()
+    [Fact]
+    public async Task Eliminar_con_productos_devuelve_409_y_no_la_borra()
     {
-        var admin = await api.CrearClienteAutenticadoAsync();
-        var email = $"mesero-{Guid.NewGuid():N}@test.local";
-        var resp = await admin.PostAsJsonAsync("/api/usuarios",
-            new { nombre = "Mesero", email, password = "Mesero123!", rol = "Mesero" });
-        resp.EnsureSuccessStatusCode();
-        return await api.CrearClienteAutenticadoAsync(email, "Mesero123!");
+        // RN-57. Sin la verificación del servicio, la FK Restrict de productos haría fallar el DELETE con un 500.
+        var client = await api.CrearClienteAutenticadoAsync();
+        var crear = await client.PostAsJsonAsync(Ruta, new { nombre = Json.Unico("Postres"), orden = 1 });
+        var categoria = await crear.Content.ReadFromJsonAsync<CategoriaDto>(Json.Opciones);
+
+        // Todavía no existe POST /api/productos: el producto se crea directo en la BD.
+        await api.ConDbAsync(db =>
+        {
+            db.Productos.Add(new Producto { CategoriaId = categoria!.Id, Nombre = Json.Unico("Suspiro limeño"), PrecioBase = 12.50m });
+            return db.SaveChangesAsync();
+        });
+
+        var delete = await client.DeleteAsync($"{Ruta}/{categoria!.Id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+        Assert.Contains("1 producto(s)", await delete.Content.ReadAsStringAsync());
+        var get = await client.GetAsync($"{Ruta}/{categoria.Id}");
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
     }
+
+    [Fact]
+    public async Task Administrador_de_local_no_puede_cambiar_la_carta()
+    {
+        // La carta es global: solo los dueños (carta.gestionar) la cambian; el administrador de una sede, no.
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+
+        var resp = await adminLocal.PostAsJsonAsync(Ruta, new { nombre = Json.Unico("Ofertas"), orden = 1 });
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    private Task<HttpClient> CrearClienteMeseroAsync() => api.CrearClientePersonalAsync("Mesero");
 }

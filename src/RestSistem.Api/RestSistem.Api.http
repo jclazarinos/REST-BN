@@ -16,6 +16,25 @@ Content-Type: application/json
   "password": "Admin123!"
 }
 
+### Login eligiendo local directamente (opcional: "localId" sale de "localesDisponibles")
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@restsistem.local",
+  "password": "Admin123!",
+  "localId": "pega-aqui-un-id-de-localesDisponibles"
+}
+
+### Cambiar de local (usa el refreshToken del login; devuelve tokens nuevos)
+POST {{host}}/api/auth/cambiar-local
+Content-Type: application/json
+
+{
+  "refreshToken": "pega-aqui-el-refreshToken",
+  "localId": "pega-aqui-un-id-de-localesDisponibles"
+}
+
 ### Usuario actual
 GET {{host}}/api/auth/me
 Authorization: Bearer {{token}}
@@ -35,14 +54,568 @@ Content-Type: application/json
   "orden": 3
 }
 
-### Crear mesero (Admin)
+### ===== Gestión (super admin o roles con el permiso correspondiente) =====
+
+### Locales (locales.gestionar)
+GET {{host}}/api/locales?soloActivos=true
+Authorization: Bearer {{token}}
+
+### Crear local
+POST {{host}}/api/locales
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Sede Miraflores",
+  "direccion": "Av. Larco 123, Miraflores",
+  "codigoSunat": "0002",
+  "deliveryHabilitado": true
+}
+
+### Catálogo de permisos (roles.gestionar)
+GET {{host}}/api/permisos
+Authorization: Bearer {{token}}
+
+### Roles con sus permisos
+GET {{host}}/api/roles
+Authorization: Bearer {{token}}
+
+### Crear rol personalizado
+POST {{host}}/api/roles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Jefe de turno",
+  "descripcion": "Mesero con permisos de cancelar y aplicar descuentos",
+  "permisos": ["pedidos.crear", "pedidos.ver_todos", "pedidos.cancelar", "pedidos.aplicar_descuento", "cuentas.dividir"]
+}
+
+### Crear usuario ya asignado a un local con un rol (usuarios.gestionar)
 POST {{host}}/api/usuarios
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "nombre": "Juan Pérez",
-  "email": "juan@restsistem.local",
-  "password": "Mesero123!",
-  "rol": "Mesero"
+  "nombre": "María López",
+  "email": "maria@restsistem.local",
+  "password": "Maria1234!",
+  "localId": "pega-aqui-id-del-local",
+  "rolId": "pega-aqui-id-del-rol"
 }
+
+### Asignar / cambiar el rol de un usuario en otro local
+PUT {{host}}/api/usuarios/pega-aqui-id-usuario/locales/pega-aqui-id-local
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "rolId": "pega-aqui-id-del-rol"
+}
+
+### ---------- Carta: productos (carta.gestionar) ----------
+
+### Catálogo maestro: filtros opcionales buscar, categoriaId, soloActivos
+GET {{host}}/api/productos?buscar=lomo&soloActivos=true&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Crear producto (precio con IGV incluido; aún no está en ninguna sede)
+POST {{host}}/api/productos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoriaId": "pega-aqui-id-de-la-categoria",
+  "nombre": "Lomo saltado",
+  "descripcion": "Con papas fritas y arroz",
+  "precioBase": 38.50,
+  "requiereCocina": true
+}
+
+### Editar o desactivar (activo = false lo retira de todas las sedes)
+PUT {{host}}/api/productos/pega-aqui-id-del-producto
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoriaId": "pega-aqui-id-de-la-categoria",
+  "nombre": "Lomo saltado",
+  "precioBase": 39.90,
+  "requiereCocina": true,
+  "activo": false
+}
+
+### Publicar en una sede (o reemplazar precio/visibilidad). Sin "precio", toma el precio base.
+PUT {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "precio": 42.00,
+  "visible": true
+}
+
+### Retirar el producto de esa sede (el catálogo maestro no cambia)
+DELETE {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
+Authorization: Bearer {{token}}
+
+### ---------- Carta de la sede (cualquier personal con local elegido) ----------
+### Agrupada por categoría, con el precio de la sede y si está agotado hoy (fecha de Lima)
+GET {{host}}/api/carta
+Authorization: Bearer {{token}}
+
+### Marcar "agotado hoy" en la sede de la sesión (carta.disponibilidad). false = reponer. Mañana vuelve solo.
+PATCH {{host}}/api/carta/pega-aqui-id-del-producto/disponibilidad
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "agotado": true
+}
+
+### ---------- Mesas del local de la sesión ----------
+### Plano del salón: activas, con ocupada y el id del pedido activo (cualquier personal con local)
+GET {{host}}/api/mesas
+Authorization: Bearer {{token}}
+
+### Gestión: también las inactivas
+GET {{host}}/api/mesas?incluirInactivas=true
+Authorization: Bearer {{token}}
+
+### Crear mesa (mesas.gestionar). Número único dentro del local → 409 si se repite
+POST {{host}}/api/mesas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "numero": 1,
+  "capacidad": 4,
+  "zona": "Terraza"
+}
+
+### Editar o retirar (activa: false). No hay DELETE
+PUT {{host}}/api/mesas/pega-aqui-id-de-la-mesa
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "numero": 1,
+  "capacidad": 6,
+  "zona": "Terraza",
+  "activa": true
+}
+
+### ---------- Pedidos del local de la sesión ----------
+### Abrir mesa con platos (pedidos.crear). Precio = el de la sede. Mesa ocupada → 409; producto agotado hoy → 422
+POST {{host}}/api/pedidos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Salon",
+  "mesaId": "pega-aqui-id-de-la-mesa",
+  "observaciones": "Cumpleaños",
+  "detalles": [
+    { "productoId": "pega-aqui-id-del-producto", "cantidad": 2, "nota": "sin ají" }
+  ]
+}
+
+### Para llevar (sin mesa). Delivery no se crea aquí (422)
+POST {{host}}/api/pedidos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "ParaLlevar",
+  "detalles": [ { "productoId": "pega-aqui-id-del-producto" } ]
+}
+
+### Listar pedidos del local (resumen sin platos, del más reciente). Filtros opcionales: estado, mesaId, fecha
+GET {{host}}/api/pedidos?estado=Abierto&fecha=2026-12-14&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Ver un pedido con platos y total (sin pedidos.ver_todos, solo los propios)
+GET {{host}}/api/pedidos/pega-aqui-id-del-pedido
+Authorization: Bearer {{token}}
+
+### Agregar platos mientras siga Abierto
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "detalles": [ { "productoId": "pega-aqui-id-del-producto", "cantidad": 1 } ]
+}
+
+### Pedir la cuenta: Abierto → PorCobrar (ya no admite platos). Sin platos → 422
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pedir-cuenta
+Authorization: Bearer {{token}}
+
+### Quitar un plato. Pendiente: sin motivo ({} o sin cuerpo). En cocina o listo: pedidos.cancelar y motivo
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/cancelar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "El cliente cambió de opinión"
+}
+
+### Descuento en soles (pedidos.aplicar_descuento). 0 lo quita; mayor que el subtotal → 422
+PUT {{host}}/api/pedidos/pega-aqui-id-del-pedido/descuento
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "monto": 10.00
+}
+
+### Cancelar el pedido (pedidos.cancelar). Motivo obligatorio; libera la mesa
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/cancelar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Los clientes se retiraron"
+}
+
+### Entregar un plato Listo (pedidos.crear). Si no está Listo → 422
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/entregar
+Authorization: Bearer {{token}}
+
+### ---------- Cocina del local de la sesión ----------
+### La cola: Pendiente y EnPreparacion, por orden de llegada (cocina.ver)
+GET {{host}}/api/cocina/platos
+Authorization: Bearer {{token}}
+
+### El pase: lo que está Listo para llevar (el Mesero también tiene cocina.ver)
+GET {{host}}/api/cocina/platos?estado=Listo
+Authorization: Bearer {{token}}
+
+### Empezar o terminar un plato (cocina.actualizar): EnPreparacion o Listo. Solo hacia adelante → si no, 422
+PUT {{host}}/api/cocina/platos/pega-aqui-id-del-plato/estado
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "estado": "EnPreparacion"
+}
+
+### ---------- Delivery del local de la sesión (delivery.gestionar: Cajero, Administrador de local) ----------
+### Registrar un delivery con su entrega (la sede debe tener delivery_habilitado → si no, 422). Al menos un plato
+POST {{host}}/api/delivery
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "direccion": "Av. Arequipa 123, Lince",
+  "referencia": "Puerta verde, frente al parque",
+  "nombreContacto": "Ana Pérez",
+  "telefonoContacto": "987 654 321",
+  "detalles": [
+    { "productoId": "pega-aqui-id-del-producto", "cantidad": 2, "nota": "sin ají" }
+  ]
+}
+
+### Panel de delivery: entregas con cuántos platos siguen en cocina (filtros: estado, fecha)
+GET {{host}}/api/delivery?estado=Pendiente
+Authorization: Bearer {{token}}
+
+### Un delivery con sus platos y su entrega
+GET {{host}}/api/delivery/pega-aqui-id-del-pedido
+Authorization: Bearer {{token}}
+
+### Corregir dirección o teléfono (solo Pendiente; reemplazo completo)
+PUT {{host}}/api/delivery/pega-aqui-id-del-pedido/entrega
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "direccion": "Jr. Lampa 456, Cercado",
+  "nombreContacto": "Ana Pérez",
+  "telefonoContacto": "+51 912 345 678"
+}
+
+### Despachar: exige todo Listo (si no, 422); los platos pasan a Entregado. El cuerpo puede ir vacío
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/despachar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "proveedor": "InDrive",
+  "costoEnvio": 8.50
+}
+
+### Confirmar que llegó: EnCamino → Entregado
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/entregado
+Authorization: Bearer {{token}}
+
+### No se pudo entregar: EnCamino → Fallido (motivo obligatorio). Después se puede cancelar el pedido
+POST {{host}}/api/delivery/pega-aqui-id-del-pedido/fallido
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Cliente no contesta"
+}
+
+### ---------- Caja: turnos (caja.operar: Cajero; caja.ver_cierres: Administrador de local) ----------
+### Abrir mi turno con el sencillo de la caja (ya tengo uno abierto → 409)
+POST {{host}}/api/caja/turnos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "montoInicial": 100.00
+}
+
+### Mi turno: lo cobrado por método y el efectivo esperado hasta ahora
+GET {{host}}/api/caja/turnos/actual
+Authorization: Bearer {{token}}
+
+### Cerrar mi turno con lo contado (esperado = inicial + efectivo; diferencia = declarado − esperado)
+POST {{host}}/api/caja/turnos/actual/cerrar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "montoDeclarado": 245.50,
+  "observaciones": "Cierre del turno noche"
+}
+
+### Cierres del local (filtros: fecha de Lima, cajeroId, abiertos)
+GET {{host}}/api/caja/turnos?fecha=2026-12-15
+Authorization: Bearer {{token}}
+
+### ---------- Caja: cuentas y pagos de un pedido (PorCobrar) ----------
+### Cómo va el cobro: total, pagado, saldo y cada cuenta con sus pagos
+GET {{host}}/api/pedidos/pega-aqui-id-del-pedido/cuentas
+Authorization: Bearer {{token}}
+
+### Dividir (cuentas.dividir): Unica | PartesIguales (partes) | Montos (cuentas con monto) | PorItems (cuentas con items)
+PUT {{host}}/api/pedidos/pega-aqui-id-del-pedido/division
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "modo": "PartesIguales",
+  "partes": 3
+}
+
+### Deshacer la división (solo sin pagos) para cambiar el total
+DELETE {{host}}/api/pedidos/pega-aqui-id-del-pedido/division
+Authorization: Bearer {{token}}
+
+### Registrar un pago en mi turno (pagos.registrar). Sin dividir no hace falta "cuenta"; dividido, sí
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pagos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "cuenta": 1,
+  "metodo": "Yape",
+  "monto": 25.00,
+  "referencia": "OP-123456"
+}
+
+### ---------- Comprobantes ----------
+### Series del local (locales.gestionar: los dueños). Una por tipo; Boleta con B, Factura con F
+POST {{host}}/api/locales/pega-aqui-id-del-local/series
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Boleta",
+  "serie": "B001"
+}
+
+### Emitir para una cuenta PAGADA (comprobantes.emitir): NotaVenta | Boleta | Factura
+POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/cuentas/1/comprobantes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Factura",
+  "clienteTipoDoc": "RUC",
+  "clienteNumDoc": "20123456789",
+  "clienteNombre": "Empresa SAC",
+  "clienteDireccion": "Av. Lima 123"
+}
+
+### Comprobantes del local (filtros: fecha, tipo, estado, estadoSunat, numero=B001-1)
+GET {{host}}/api/comprobantes?estadoSunat=Pendiente
+Authorization: Bearer {{token}}
+
+### Un comprobante con sus líneas y la bitácora de SUNAT
+GET {{host}}/api/comprobantes/pega-aqui-id-del-comprobante
+Authorization: Bearer {{token}}
+
+### Reenviar a SUNAT una boleta o factura Pendiente
+POST {{host}}/api/comprobantes/pega-aqui-id-del-comprobante/reenviar
+Authorization: Bearer {{token}}
+
+### Anular (comprobantes.anular). Si SUNAT la había aceptado, se comunica la baja
+POST {{host}}/api/comprobantes/pega-aqui-id-del-comprobante/anular
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Error en el RUC del cliente"
+}
+
+### ---------- Consulta DNI/RUC (comprobantes.emitir) ----------
+### RUC (con su dígito verificador; si no, 400). La segunda vez sale de la caché (desdeCache = true)
+GET {{host}}/api/documentos/RUC/20131312955
+Authorization: Bearer {{token}}
+
+### DNI: solo el nombre. Con la consulta falsa, el DNI 00000000 no existe (404)
+GET {{host}}/api/documentos/DNI/45678912
+Authorization: Bearer {{token}}
+
+### ---------- Reportes (reportes.ver: Administrador de local). Fechas de Lima, máximo 92 días; sin fechas, hoy ----------
+### Resumen: total, pedidos, ticket promedio, bruto, descuentos, cancelados y por día, tipo y método de pago
+GET {{host}}/api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31
+Authorization: Bearer {{token}}
+
+### Productos más vendidos por importe bruto (top 1–100)
+GET {{host}}/api/reportes/productos?desde=2026-12-01&hasta=2026-12-31&top=10
+Authorization: Bearer {{token}}
+
+### Ventas por mesero
+GET {{host}}/api/reportes/meseros?desde=2026-12-01&hasta=2026-12-31
+Authorization: Bearer {{token}}
+
+### ---------- Clientes (clientes.gestionar: Administrador de local y Cajero). Cartera global, de todas las sedes ----------
+### Buscar por nombre, documento o teléfono (tipo=Cliente|Colaborador; incluirAnonimizados=true para verlos)
+GET {{host}}/api/clientes?buscar=ana&pagina=1&tamano=20
+Authorization: Bearer {{token}}
+
+### Registrar. Promociones solo con consentimiento y un email o teléfono; la fecha de nacimiento, solo con consentimiento
+POST {{host}}/api/clientes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Cliente",
+  "tipoDoc": "DNI",
+  "numDoc": "45678912",
+  "nombres": "Ana Pérez",
+  "telefono": "987654321",
+  "email": "ana@correo.pe",
+  "aceptaPromociones": true,
+  "fechaNacimiento": "1990-05-01"
+}
+
+### Registrar solo con RUC: el nombre se completa con la consulta DNI/RUC
+POST {{host}}/api/clientes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipoDoc": "RUC",
+  "numDoc": "20131312955",
+  "email": "compras@empresa.pe"
+}
+
+### Ver un cliente
+@clienteId = 00000000-0000-0000-0000-000000000000
+GET {{host}}/api/clientes/{{clienteId}}
+Authorization: Bearer {{token}}
+
+### Editar (reemplaza la ficha completa). Sin aceptaPromociones se retira el consentimiento y se borra la fecha de nacimiento
+PUT {{host}}/api/clientes/{{clienteId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tipo": "Cliente",
+  "tipoDoc": "DNI",
+  "numDoc": "45678912",
+  "nombres": "Ana María Pérez",
+  "telefono": "987654321"
+}
+
+### Anonimizar (supresión de datos, Ley 29733). Irreversible; no hay DELETE
+POST {{host}}/api/clientes/{{clienteId}}/anonimizar
+Authorization: Bearer {{token}}
+
+### ---------- Promociones (promociones.gestionar: los dueños). Fechas de Lima, ambas incluidas ----------
+### Listar (buscar, localId, activa, vigentesHoy=true)
+GET {{host}}/api/promociones?vigentesHoy=true
+Authorization: Bearer {{token}}
+
+### Crear: Porcentaje (hasta 100) o MontoFijo; dirigidaA Todos | Clientes | Colaboradores; al menos una sede
+@localId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/promociones
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nombre": "Diciembre 10%",
+  "tipoDescuento": "Porcentaje",
+  "valor": 10,
+  "vigenteDesde": "2026-12-01",
+  "vigenteHasta": "2026-12-31",
+  "dirigidaA": "Todos",
+  "locales": ["{{localId}}"]
+}
+
+### Borrar (solo si ningún pedido la usó; si no, 409: desactívala con PUT y "activa": false)
+@promocionId = 00000000-0000-0000-0000-000000000000
+DELETE {{host}}/api/promociones/{{promocionId}}
+Authorization: Bearer {{token}}
+
+### ---------- Cliente y promoción de un pedido (cajero) ----------
+### Asociar un cliente (clientes.gestionar). "clienteId": null lo quita
+@pedidoId = 00000000-0000-0000-0000-000000000000
+PUT {{host}}/api/pedidos/{{pedidoId}}/cliente
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "clienteId": "{{clienteId}}" }
+
+### Promociones aplicables hoy a ese pedido, con el descuento que darían (promociones.aplicar)
+GET {{host}}/api/pedidos/{{pedidoId}}/promociones
+Authorization: Bearer {{token}}
+
+### Aplicar: reemplaza el descuento manual; un porcentaje se recalcula al cambiar los platos
+PUT {{host}}/api/pedidos/{{pedidoId}}/promocion
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "promocionId": "{{promocionId}}" }
+
+### Quitar la promoción (descuento 0)
+DELETE {{host}}/api/pedidos/{{pedidoId}}/promocion
+Authorization: Bearer {{token}}
+
+### ---------- Reservas (reservas.gestionar: Administrador de local y Cajero). Fecha y hora de Lima ----------
+### Agenda del día (sin fecha: hoy). Filtros: estado, mesaId
+GET {{host}}/api/reservas?fecha=2026-12-20
+Authorization: Bearer {{token}}
+
+### Reservar (la sede debe tener reservas habilitadas). Mesa y duración opcionales (por defecto 120 min)
+@mesaId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/reservas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "clienteId": "{{clienteId}}",
+  "fecha": "2026-12-20",
+  "hora": "20:30",
+  "personas": 4,
+  "mesaId": "{{mesaId}}",
+  "nota": "Cumpleaños"
+}
+
+### Confirmar · cancelar {motivo?} · no-asistio (solo pasada la hora)
+@reservaId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/reservas/{{reservaId}}/confirmar
+Authorization: Bearer {{token}}
+
+### Llegada: abre el pedido de salón en la mesa con el cliente (exige también pedidos.crear). Sin mesa: indica mesaId
+POST {{host}}/api/reservas/{{reservaId}}/llegada
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{}

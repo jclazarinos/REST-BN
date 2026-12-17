@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
@@ -9,34 +10,82 @@ namespace RestSistem.Application.Usuarios;
 public interface IUsuarioService
 {
     Task<ResultadoPaginado<UsuarioDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct);
-    Task<UsuarioDto> ObtenerAsync(Guid id, CancellationToken ct);
-    Task<UsuarioDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct);
+    Task<UsuarioDetalleDto> ObtenerAsync(Guid id, CancellationToken ct);
+    Task<UsuarioDetalleDto> ObtenerPropioAsync(CancellationToken ct);
+    Task<UsuarioDetalleDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct);
+    Task<UsuarioDetalleDto> AsignarLocalAsync(Guid usuarioId, Guid localId, AsignarLocalRequest request, CancellationToken ct);
+    Task QuitarLocalAsync(Guid usuarioId, Guid localId, CancellationToken ct);
 }
 
-internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordHasher) : IUsuarioService
+/// <summary>
+/// Gestión del personal. Reglas de seguridad para quien NO es super admin:
+/// 1) alcance: solo el personal de su local; 2) no escalar: solo asigna roles cuyos permisos él tiene;
+/// 3) no a sí mismo: no cambia su propia asignación.
+/// </summary>
+internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordHasher, IUsuarioActual actual) : IUsuarioService
 {
     public async Task<ResultadoPaginado<UsuarioDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct)
     {
         var q = db.Usuarios.AsNoTracking();
-        if (query.Rol is { } rol)
+
+        if (Alcance() is { } local)
         {
-            q = q.Where(u => u.Rol == rol);
+            q = q.Where(u => u.Locales.Any(ul => ul.LocalId == local));
+        }
+
+        if (query.LocalId is { } filtro)
+        {
+            q = q.Where(u => u.Locales.Any(ul => ul.LocalId == filtro));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Buscar))
+        {
+            var texto = query.Buscar.Trim().ToLower();
+            q = q.Where(u => u.Nombre.ToLower().Contains(texto) || u.Email.Contains(texto));
         }
 
         return await q
             .OrderBy(u => u.Nombre)
-            .Select(u => new UsuarioDto(u.Id, u.Nombre, u.Email, u.Rol, u.Activo, u.CreadoEn))
+            .Select(u => new UsuarioDto(u.Id, u.Nombre, u.Email, u.EsSuperAdmin, u.Activo, u.CreadoEn))
             .PaginarAsync(query, ct);
     }
 
-    public async Task<UsuarioDto> ObtenerAsync(Guid id, CancellationToken ct)
+    public Task<UsuarioDetalleDto> ObtenerAsync(Guid id, CancellationToken ct) => ObtenerConAlcanceAsync(id, Alcance(), ct);
+
+    /// <summary>El propio perfil (GET /api/auth/me): sin reglas de alcance, con todos sus locales.</summary>
+    public Task<UsuarioDetalleDto> ObtenerPropioAsync(CancellationToken ct) => ObtenerConAlcanceAsync(actual.Id, null, ct);
+
+    private async Task<UsuarioDetalleDto> ObtenerConAlcanceAsync(Guid id, Guid? alcance, CancellationToken ct)
     {
-        var usuario = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, ct)
-            ?? throw new NoEncontradoException("Usuario", id);
-        return UsuarioDto.Desde(usuario);
+        var usuario = await db.Usuarios.AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new
+            {
+                u.Id,
+                u.Nombre,
+                u.Email,
+                u.EsSuperAdmin,
+                u.Activo,
+                u.CreadoEn,
+                Locales = u.Locales
+                    .Where(ul => alcance == null || ul.LocalId == alcance) // no revela dónde más trabaja
+                    .OrderBy(ul => ul.Local.Nombre)
+                    .Select(ul => new AsignacionDto(ul.LocalId, ul.Local.Nombre, ul.RolId, ul.Rol.Nombre, ul.Activo))
+                    .ToList(),
+            })
+            .FirstOrDefaultAsync(ct);
+
+        // Fuera de su alcance responde 404, no 403: no confirma que el usuario exista.
+        if (usuario is null || (alcance is not null && usuario.Locales.Count == 0))
+        {
+            throw new NoEncontradoException("Usuario", id);
+        }
+
+        return new UsuarioDetalleDto(usuario.Id, usuario.Nombre, usuario.Email, usuario.EsSuperAdmin,
+            usuario.Activo, usuario.CreadoEn, usuario.Locales);
     }
 
-    public async Task<UsuarioDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct)
+    public async Task<UsuarioDetalleDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct)
     {
         var email = Usuario.NormalizarEmail(request.Email);
         if (await db.Usuarios.AnyAsync(u => u.Email == email, ct))
@@ -44,16 +93,131 @@ internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordH
             throw new ConflictoException($"Ya existe un usuario con el email '{email}'.");
         }
 
+        // El administrador de un local crea personal directamente en su local.
+        var localId = actual.EsSuperAdmin ? request.LocalId : request.LocalId ?? Alcance();
+        if (!actual.EsSuperAdmin && request.RolId is null)
+        {
+            throw new ReglaNegocioException("Indica el rol que tendrá en tu local.");
+        }
+        if (localId.HasValue != request.RolId.HasValue)
+        {
+            throw new ReglaNegocioException("Indica el local y el rol juntos (o ninguno de los dos).");
+        }
+
         var usuario = new Usuario
         {
             Nombre = request.Nombre.Trim(),
             Email = email,
-            Rol = request.Rol,
+            PasswordHash = passwordHasher.Hash(request.Password),
         };
-        usuario.PasswordHash = passwordHasher.Hash(request.Password);
+
+        if (localId is { } local && request.RolId is { } rolId)
+        {
+            ValidarAlcance(local);
+            await ValidarAsignacionAsync(local, rolId, ct);
+            usuario.Locales.Add(new UsuarioLocal { LocalId = local, RolId = rolId });
+        }
 
         db.Usuarios.Add(usuario);
         await db.SaveChangesAsync(ct);
-        return UsuarioDto.Desde(usuario);
+        return await ObtenerAsync(usuario.Id, ct);
+    }
+
+    public async Task<UsuarioDetalleDto> AsignarLocalAsync(
+        Guid usuarioId, Guid localId, AsignarLocalRequest request, CancellationToken ct)
+    {
+        ValidarAlcance(localId);
+        var usuario = await ObtenerObjetivoAsync(usuarioId, ct);
+        await ValidarAsignacionAsync(localId, request.RolId, ct);
+
+        var asignacion = await db.UsuarioLocales.FirstOrDefaultAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId == localId, ct);
+        if (asignacion is null)
+        {
+            db.UsuarioLocales.Add(new UsuarioLocal { UsuarioId = usuario.Id, LocalId = localId, RolId = request.RolId, Activo = request.Activo });
+        }
+        else
+        {
+            asignacion.RolId = request.RolId;
+            asignacion.Activo = request.Activo;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(usuario.Id, ct);
+    }
+
+    public async Task QuitarLocalAsync(Guid usuarioId, Guid localId, CancellationToken ct)
+    {
+        ValidarAlcance(localId);
+        var usuario = await ObtenerObjetivoAsync(usuarioId, ct);
+
+        var asignacion = await db.UsuarioLocales.FirstOrDefaultAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId == localId, ct)
+            ?? throw new NoEncontradoException("Asignación al local", localId);
+
+        db.UsuarioLocales.Remove(asignacion);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ---------- Reglas de seguridad ----------
+
+    /// <summary>Null para super admin (ve todo); si no, el local de su sesión.</summary>
+    private Guid? Alcance()
+    {
+        if (actual.EsSuperAdmin)
+        {
+            return null;
+        }
+
+        return actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para gestionar su personal.");
+    }
+
+    private void ValidarAlcance(Guid localId)
+    {
+        if (Alcance() is { } propio && propio != localId)
+        {
+            throw new AccesoDenegadoException("Solo puedes gestionar el personal de tu local.");
+        }
+    }
+
+    /// <summary>Usuario sobre el que se actúa: debe existir, no ser super admin y no ser uno mismo (salvo super admin).</summary>
+    private async Task<Usuario> ObtenerObjetivoAsync(Guid usuarioId, CancellationToken ct)
+    {
+        var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == usuarioId, ct)
+            ?? throw new NoEncontradoException("Usuario", usuarioId);
+
+        if (usuario.EsSuperAdmin)
+        {
+            throw new ReglaNegocioException("Un super admin tiene acceso a todos los locales: no necesita asignaciones.");
+        }
+
+        if (!actual.EsSuperAdmin && usuario.Id == actual.Id)
+        {
+            throw new AccesoDenegadoException("No puedes cambiar tu propia asignación.");
+        }
+
+        return usuario;
+    }
+
+    private async Task ValidarAsignacionAsync(Guid localId, Guid rolId, CancellationToken ct)
+    {
+        var local = await db.Locales.AsNoTracking().FirstOrDefaultAsync(l => l.Id == localId, ct)
+            ?? throw new NoEncontradoException("Local", localId);
+        if (!local.Activo)
+        {
+            throw new ReglaNegocioException($"El local '{local.Nombre}' está inactivo.");
+        }
+
+        var permisosDelRol = await db.Roles.AsNoTracking()
+            .Where(r => r.Id == rolId)
+            .Select(r => r.Permisos.Select(p => p.Permiso.Codigo).ToList())
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Rol", rolId);
+
+        // Anti-escalada: nadie entrega una llave que él mismo no tiene.
+        var ajenos = permisosDelRol.Where(p => !actual.TienePermiso(p)).ToList();
+        if (ajenos.Count > 0)
+        {
+            throw new AccesoDenegadoException(
+                $"No puedes asignar un rol con permisos que tú no tienes: {string.Join(", ", ajenos)}.");
+        }
     }
 }

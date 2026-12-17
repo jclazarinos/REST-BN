@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+
+using RestSistem.Application.Common.Exceptions;
+using RestSistem.Application.Common.Interfaces;
+using RestSistem.Domain.Entities;
+
+namespace RestSistem.Application.Mesas;
+
+public interface IMesaService
+{
+    Task<IReadOnlyList<MesaDto>> ListarAsync(ListarMesasQuery query, CancellationToken ct);
+    Task<MesaDto> ObtenerAsync(Guid id, CancellationToken ct);
+    Task<MesaDto> CrearAsync(GuardarMesaRequest request, CancellationToken ct);
+    Task<MesaDto> ActualizarAsync(Guid id, GuardarMesaRequest request, CancellationToken ct);
+}
+
+/// <summary>
+/// Mesas del local de la sesión (CU-15, CU-16). Todo se filtra por ese local (RN-23): una mesa de otra sede
+/// responde 404, como si no existiera. No hay borrado: una mesa con historia se desactiva.
+/// </summary>
+internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMesaService
+{
+    public async Task<IReadOnlyList<MesaDto>> ListarAsync(ListarMesasQuery query, CancellationToken ct)
+    {
+        var localId = LocalDeLaSesion();
+        var mesas = db.Mesas.AsNoTracking().Where(m => m.LocalId == localId);
+        if (!query.IncluirInactivas)
+        {
+            mesas = mesas.Where(m => m.Activa);
+        }
+
+        // Se ordena ANTES de proyectar: EF no sabe traducir una propiedad de un DTO creado con constructor.
+        return await Proyectar(mesas.OrderBy(m => m.Numero)).ToListAsync(ct);
+    }
+
+    public async Task<MesaDto> ObtenerAsync(Guid id, CancellationToken ct)
+    {
+        var localId = LocalDeLaSesion();
+        return await Proyectar(db.Mesas.AsNoTracking().Where(m => m.Id == id && m.LocalId == localId)).FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Mesa", id);
+    }
+
+    public async Task<MesaDto> CrearAsync(GuardarMesaRequest request, CancellationToken ct)
+    {
+        var mesa = new Mesa { LocalId = LocalDeLaSesion() };
+        await AplicarAsync(mesa, request, ct);
+        db.Mesas.Add(mesa);
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(mesa.Id, ct);
+    }
+
+    public async Task<MesaDto> ActualizarAsync(Guid id, GuardarMesaRequest request, CancellationToken ct)
+    {
+        var localId = LocalDeLaSesion();
+        var mesa = await db.Mesas.FirstOrDefaultAsync(m => m.Id == id && m.LocalId == localId, ct)
+            ?? throw new NoEncontradoException("Mesa", id);
+        await AplicarAsync(mesa, request, ct);
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(mesa.Id, ct);
+    }
+
+    private Guid LocalDeLaSesion() =>
+        actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para trabajar con sus mesas.");
+
+    private async Task AplicarAsync(Mesa mesa, GuardarMesaRequest request, CancellationToken ct)
+    {
+        // RN-26: el número es único dentro del local (otro local puede repetirlo). El índice único lo garantiza;
+        // esta consulta solo da un mensaje claro en el caso normal.
+        if (await db.Mesas.AnyAsync(m => m.LocalId == mesa.LocalId && m.Numero == request.Numero && m.Id != mesa.Id, ct))
+        {
+            throw new ConflictoException($"Ya existe la mesa {request.Numero} en este local.");
+        }
+
+        mesa.Numero = request.Numero;
+        mesa.Capacidad = request.Capacidad;
+        mesa.Zona = string.IsNullOrWhiteSpace(request.Zona) ? null : request.Zona.Trim();
+        mesa.Activa = request.Activa;
+    }
+
+    /// <summary>
+    /// RN-25: ocupada = tiene un pedido Abierto o PorCobrar. Se calcula en la misma consulta (una subconsulta por fila
+    /// que PostgreSQL resuelve con el índice parcial ux_pedidos_mesa_activa), no guardando un flag que podría desincronizarse.
+    /// </summary>
+    private IQueryable<MesaDto> Proyectar(IQueryable<Mesa> mesas) =>
+        mesas.Select(m => new MesaDto(m.Id, m.Numero, m.Capacidad, m.Zona, m.Activa,
+            db.Pedidos
+                .Where(p => p.MesaId == m.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar))
+                .Select(p => (Guid?)p.Id)
+                .FirstOrDefault()));
+}

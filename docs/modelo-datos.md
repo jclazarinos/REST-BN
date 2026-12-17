@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v3 aprobada** por el dueño del producto (2026-12-06). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v4.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -8,7 +8,7 @@ Todas las tablas tienen `id uuid PK` (Guid v7), `creado_en timestamptz` y `actua
 Nombres en `snake_case`. Enums guardados como `varchar`. Dinero siempre en `numeric(10,2)`.
 ✅ = ya existe · 🆕 = fase 1 · 🔮 = fase 2
 
-## Mapa por módulos (23 tablas en fase 1 + 4 en fase 2)
+## Mapa por módulos (24 tablas en fase 1 + 4 en fase 2)
 
 ```
 ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPROBANTES          SERVICIOS EXTERNOS
@@ -16,8 +16,8 @@ ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPR
 locales           categorias ✅         mesas                      turnos_caja                  documentos_consultados
 usuarios ✅       productos             pedidos                    cuentas                      comprobante_envios
 refresh_tokens ✅ producto_locales      pedido_detalles            cuenta_items
-roles                                   entregas                   pagos                        FASE 2 🔮
-permisos                                                           series_comprobante           clientes, promociones,
+roles                                   contadores_pedido          pagos                        FASE 2 🔮
+permisos                                entregas                   series_comprobante           clientes, promociones,
 rol_permisos                                                       comprobantes                 promocion_locales,
 usuario_locales                                                    comprobante_detalles         reservas
 ```
@@ -39,6 +39,7 @@ erDiagram
 
     locales ||--o{ mesas : ""
     locales ||--o{ pedidos : ""
+    locales ||--o{ contadores_pedido : ""
     mesas |o--o{ pedidos : ""
     usuarios ||--o{ pedidos : "mesero"
     pedidos ||--|{ pedido_detalles : ""
@@ -87,7 +88,10 @@ usuario_id FK→usuarios (Cascade), token_hash varchar(64) único, expira_en, re
 🆕 `local_id` FK→locales NULL: el local elegido en esa sesión.
 
 ### 🆕 `roles`
-nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean (los roles base no se pueden borrar).
+nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean (los roles base no se pueden borrar) ·
+codigo varchar(50) NULL (v4.1, migración `AgregarCodigoRolBase`): identidad **estable** de un rol base (`administrador_local`,
+`mesero`, `cocinero`, `cajero`), porque los dueños pueden renombrarlos. Único parcial `ux_roles_codigo`; CHECK
+`ck_roles_codigo_sistema` (solo en roles `es_sistema`). La API no lo edita; `RolDto` lo muestra.
 
 ### 🆕 `permisos` (catálogo fijo, sembrado desde el código)
 codigo varchar(60) único · modulo varchar(40) · descripcion varchar(200).
@@ -96,7 +100,13 @@ Catálogo inicial: `locales.gestionar`, `usuarios.gestionar`, `roles.gestionar`,
 `carta.gestionar` (crear productos, elegir en qué sedes se muestran y a qué precio), `carta.disponibilidad` (marcar "agotado hoy" en su local),
 `mesas.gestionar`, `pedidos.crear`, `pedidos.ver_todos`, `pedidos.cancelar`, `pedidos.aplicar_descuento`,
 `cocina.ver`, `cocina.actualizar`, `delivery.gestionar`, `caja.operar`, `caja.ver_cierres`, `pagos.registrar`, `cuentas.dividir`,
-`comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`.
+`comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`. Fase 2: `clientes.gestionar`, `promociones.gestionar`,
+`promociones.aplicar`, `reservas.gestionar`.
+
+**Siembra (RN-14 y RN-112):** en cada arranque, la tabla `permisos` se sincroniza con `Permisos.Catalogo`. Los roles base solo
+se crean si no hay roles, **pero** un permiso que aparece por primera vez se agrega, en ese mismo arranque y **una sola vez**, a
+los roles base (por `codigo`) que lo traen en `SemillaSeguridad.RolesBase`. Si después un dueño se lo quita, queda quitado. Los
+roles propios nunca reciben permisos solos. Un rol base sin `codigo` (renombrado antes de la migración) se avisa en el log.
 
 ### 🆕 `rol_permisos`
 rol_id FK (Cascade) + permiso_id FK (Cascade). **PK compuesta** (rol_id, permiso_id).
@@ -115,12 +125,13 @@ usuario_id FK (Cascade) · local_id FK (Restrict) · rol_id FK (Restrict) · act
 
 ### ✅ `categorias`: global
 nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activa boolean.
+🆕 v3.1: `DELETE` responde **409** si la categoría tiene productos (activos o no); hay que moverlos o desactivarla.
 
 ### 🆕 `productos`: global (el catálogo maestro)
 | Columna | Tipo | Regla |
 |---|---|---|
-| categoria_id | uuid FK→categorias | Restrict |
-| nombre | varchar(100) | único |
+| categoria_id | uuid FK→categorias | Restrict; la categoría debe estar activa (422) |
+| nombre | varchar(100) | único (sin distinguir mayúsculas) |
 | descripcion | varchar(500) NULL | |
 | precio_base | numeric(10,2) | > 0; precio sugerido al publicarlo en una sede |
 | requiere_cocina | boolean | `false` para lo que no se prepara (bebidas embotelladas) |
@@ -131,25 +142,30 @@ nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activ
 |---|---|---|
 | producto_id | uuid FK→productos | Cascade |
 | local_id | uuid FK→locales | Cascade |
-| precio | numeric(10,2) | > 0; puede diferir entre sedes |
+| precio | numeric(10,2) | > 0; puede diferir entre sedes; si no se indica al publicar, toma `precio_base` |
 | visible | boolean | si se muestra en la carta de esa sede (lo controlan los dueños) |
-| disponible | boolean | "agotado hoy" (lo controla el local) |
+| agotado_el | date NULL | 🆕 v3.1 (reemplaza a `disponible boolean`): "agotado hoy" si es igual a la fecha de hoy en America/Lima; al día siguiente vuelve solo, sin procesos programados (lo controla el local) |
 
 **PK compuesta** (producto_id, local_id). Si no hay fila, el producto no existe en esa sede.
+Índice en `local_id` (la carta se consulta por sede y la PK empieza por `producto_id`).
+Solo se publica un producto activo en un local activo (422). La carta de una sede muestra lo que cumple
+`visible ∧ productos.activo ∧ categorias.activa`, ordenado por `categorias.orden` y nombre.
 
 ---
 
 ## 3. Salón, pedidos, cocina y delivery
 
 ### 🆕 `mesas`
-local_id FK (Restrict) · numero int (**único por local**) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
+local_id FK (Restrict) · numero int (**único por local**, 409; otro local puede repetirlo) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
 El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un pedido `Abierto` o `PorCobrar`.
+🆕 v3.2: sin `DELETE`; una mesa se desactiva. Todo se filtra por el local de la sesión.
 
 ### 🆕 `pedidos`
 | Columna | Tipo | Regla |
 |---|---|---|
 | local_id | uuid FK→locales | Restrict |
-| numero | int identity | número legible ("Pedido #152") |
+| fecha | date | 🆕 v3.2: fecha de Lima en que se abrió |
+| numero | int | 🆕 v3.2: **por local y por día** (#1, #2…); sale de `contadores_pedido`. Único (local_id, fecha, numero) |
 | tipo | varchar(20) | `Salon` / `ParaLlevar` / `Delivery` |
 | mesa_id | uuid FK→mesas NULL | obligatorio si tipo = Salon (CHECK) |
 | mesero_id | uuid FK→usuarios | Restrict |
@@ -159,9 +175,23 @@ El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un ped
 | observaciones | varchar(300) NULL | |
 | cerrado_en | timestamptz NULL | |
 | motivo_cancelacion | varchar(200) NULL | obligatorio si está Cancelado (CHECK) |
-| cliente_id / promocion_id | uuid NULL | 🔮 fase 2 |
+| cliente_id / promocion_id | uuid NULL | 🔮 fase 2 (no se crean aún) |
 
-El total no se guarda: `SUM(cantidad × precio_unitario) − descuento`.
+El total no se guarda: `SUM(cantidad × precio_unitario)` de los platos **no cancelados** `− descuento`.
+
+🆕 v3.2, reglas:
+- **Una mesa, un pedido abierto:** índice único parcial `(mesa_id) WHERE estado IN ('Abierto','PorCobrar')` → 409. El servicio lo comprueba, pero solo la BD lo garantiza ante dos meseros simultáneos.
+- La mesa debe ser del local de la sesión (404) y estar activa (422).
+- `POST /api/pedidos` acepta `Salon` y `ParaLlevar`; `Delivery` → 422 (se crea con su entrega).
+- Se puede abrir un pedido de salón **sin platos** (la mesa queda ocupada); pedir la cuenta exige al menos un plato no cancelado (422).
+- Solo se agregan platos en `Abierto`. El descuento es ≥ 0 y no supera el subtotal (422).
+- Cancelar el pedido cancela sus platos no entregados y libera la mesa.
+- Sin `pedidos.ver_todos`, el usuario ve solo los pedidos donde es mesero (los ajenos → 404).
+- **Ediciones simultáneas (RN-73, 2026-12-14):** concurrencia optimista con `xmin`, la columna de sistema de PostgreSQL (no se crea: la migración `ConcurrenciaPedido` es vacía en SQL). Todo cambio al pedido **o a sus platos** actualiza la fila de `pedidos` y el `UPDATE` exige el `xmin` leído; si otro guardó antes → 409 y no se guarda nada. Los platos solo se modifican con su pedido cargado.
+
+### 🆕 `contadores_pedido` (v3.2)
+local_id FK (Cascade) · fecha date · ultimo int. **PK compuesta** (local_id, fecha).
+El número se obtiene con un upsert atómico: `INSERT … ON CONFLICT (local_id, fecha) DO UPDATE SET ultimo = contadores_pedido.ultimo + 1 RETURNING ultimo`.
 
 ### 🆕 `pedido_detalles`: también es la cola de cocina
 | Columna | Tipo | Regla |
@@ -172,12 +202,33 @@ El total no se guarda: `SUM(cantidad × precio_unitario) − descuento`.
 | precio_unitario | numeric(10,2) | ⭐ **snapshot** de `producto_locales.precio` al momento de pedir |
 | nota | varchar(200) NULL | "sin cebolla" |
 | estado_cocina | varchar(20) | `Pendiente → EnPreparacion → Listo → Entregado` · `Cancelado` |
+| iniciado_en | timestamptz NULL | 🆕 v3.3: cuándo cocina lo empezó (NULL si saltó a Listo o no requiere cocina) |
 | listo_en | timestamptz NULL | |
+| entregado_en | timestamptz NULL | 🆕 v3.3: cuándo el mesero lo entregó |
+| motivo_cancelacion | varchar(200) NULL | 🆕 v3.2: obligatorio al cancelar un plato que ya estaba en preparación o listo |
+
+🆕 v3.2: un plato de un producto con `requiere_cocina = false` nace `Listo`. El producto debe estar publicado, visible, activo, con su categoría activa y no agotado hoy en el local (422).
+Cancelar un plato: si está `Pendiente`, basta `pedidos.crear`; si está `EnPreparacion` o `Listo`, exige `pedidos.cancelar` (403) y motivo; `Entregado` no se cancela (422).
+
+🆕 v3.3, cocina:
+- **Ciclo (RN-33), solo hacia adelante:** cocina (`cocina.actualizar`) hace `Pendiente → EnPreparacion → Listo` (puede saltar de `Pendiente` a `Listo`); el mesero (`pedidos.crear`) hace `Listo → Entregado`. No se retrocede: un error se corrige cancelando el plato. `Entregado` y `Cancelado` son finales (422).
+- El estado del pedido no frena la cocina (un Para llevar se cobra antes de que salga la comida).
+- Los cambios de estado pasan por el pedido (RN-73): editar a la vez el mismo pedido → 409.
+- **La cola** son los platos `Pendiente` y `EnPreparacion` del local, por orden de llegada (`creado_en`); **el pase** son los `Listo`. Índice parcial `ix_pedido_detalles_en_curso (estado_cocina, creado_en) WHERE estado_cocina IN ('Pendiente','EnPreparacion','Listo')`.
 
 ### 🆕 `entregas`: delivery, 1:1 con pedidos de tipo Delivery
 pedido_id FK **único** (Cascade) · direccion varchar(250) · referencia varchar(200) NULL · nombre_contacto varchar(100) ·
-telefono_contacto varchar(20) · proveedor varchar(50) ("InDrive") · costo_envio numeric(10,2) NULL ·
-estado (`Pendiente → EnCamino → Entregado` · `Fallido`) · despachado_en / entregado_en NULL.
+telefono_contacto varchar(20) · proveedor varchar(50) ("InDrive" por defecto) · costo_envio numeric(10,2) NULL ·
+estado (`Pendiente → EnCamino → Entregado` · `Fallido` · `Cancelada`) · motivo_fallo varchar(200) NULL · despachado_en / entregado_en NULL.
+
+🆕 v3.4 (2026-12-15, migración `AgregarEntregas`), reglas:
+- **Parte del agregado `Pedido`:** la entrega nace con el pedido (`Pedido.AbrirDelivery`, `POST /api/delivery`) y solo cambia a través de él, así la concurrencia optimista del pedido (`xmin`, RN-73) también la cubre. Solo los pedidos `Delivery` tienen entrega, y todos la tienen. Se activa por sede: `locales.delivery_habilitado` (422 al registrar).
+- **Ciclo (RN-74), solo hacia adelante:** `Pendiente → EnCamino` (despachar) `→ Entregado | Fallido`. `Pendiente → Cancelada` solo al cancelar el pedido. Los tres finales no cambian (422).
+- **Despachar (RN-75, RN-76):** exige al menos un plato y todos los no cancelados `Listo` (422); al despachar, esos platos pasan a `Entregado` (salen del pase).
+- **Despachado, los platos no cambian (RN-77):** con la entrega fuera de `Pendiente` no se agregan ni quitan platos (422); con `EnCamino` o `Entregado` tampoco se cancela el pedido. Tras un `Fallido` sí se puede cancelar.
+- CHECK `ck_entregas_motivo_fallo`: motivo_fallo obligatorio si `Fallido` (RN-78). CHECK `ck_entregas_costo_envio`: `costo_envio >= 0`.
+- **El costo de envío no suma al total del pedido** (RN-79): lo cobra el repartidor al cliente; es informativo.
+- Sin índice extra: el panel (`GET /api/delivery`) parte de `pedidos` del local (`tipo = 'Delivery'`) y une por `pedido_id` (único).
 
 ---
 
@@ -225,6 +276,14 @@ monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferenci
 | monto | numeric(10,2) | > 0 |
 | referencia | varchar(100) NULL | número de operación |
 
+🆕 v3.5 (2026-12-15, migración `AgregarCaja`), reglas de turnos, cuentas y pagos:
+- **Agregados:** `cuentas`, `cuenta_items` y `pagos` son parte del agregado `Pedido` (cambian solo a través de él; RN-73 los protege: dos cobros a la misma cuenta a la vez → 409). `turnos_caja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, así cerrar el turno mientras se guarda un cobro → 409 y el cuadre nunca omite un pago.
+- **Turnos:** `observaciones` varchar(300); CHECK `monto_inicial >= 0`; único parcial `ux_turnos_caja_cajero_abierto` (cajero_id) WHERE cerrado_en IS NULL (409); índice (local_id, creado_en). Al cerrar: esperado = monto_inicial + Σ pagos en **Efectivo** del turno; diferencia = declarado − esperado (snapshot).
+- **Cobrar:** solo un pedido `PorCobrar` (422). El pago va al turno abierto de quien cobra, en el local de la sesión (sin turno → 422). No supera el saldo de la cuenta (422); el vuelto no se guarda. Sin dividir, el primer pago crea la cuenta Unica. Con todas las cuentas `Pagada`, el pedido pasa a `Pagado` (cerrado_en) y la mesa queda libre.
+- **Dividir:** `PartesIguales` redondea a céntimos y el residuo va a la última cuenta; `PorItems` reparte cada plato no cancelado completo y prorratea el descuento. Mientras haya cuentas, el total queda congelado (no hay descuento ni se quitan platos: 422; se deshace con `DELETE …/division` si no hay pagos). Una cuenta de monto 0 nace `Pagada`.
+- **Con pagos, el pedido no se cancela** (422) y los pagos no se anulan en esta fase.
+- CHECKs: `cuentas.monto >= 0`, `cuenta_items.cantidad > 0`, `pagos.monto > 0`. `cuenta_items.pedido_detalle_id` Restrict; `pagos.cuenta_id` y `pagos.turno_caja_id` Restrict.
+
 ### 🆕 `series_comprobante`
 local_id FK · tipo (`NotaVenta`/`Boleta`/`Factura`) · serie varchar(4) **única** (`NV01`, `B001`, `F001`) ·
 ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNING`).
@@ -250,6 +309,15 @@ ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNIN
 Regla: **solo una boleta o factura vigente por cuenta** (índice único parcial en `cuenta_id WHERE tipo IN ('Boleta','Factura') AND estado = 'Emitido'`).
 Las notas de venta pueden repetirse (reimpresión).
 
+🆕 v3.6 (2026-12-15, migración `AgregarComprobantes`), reglas:
+- **Series:** una por local y tipo (único `(local_id, tipo)`) y la serie no se repite en la empresa (único `serie`); 4 caracteres, Boleta con B y Factura con F. Las configuran los dueños (`locales.gestionar`).
+- **Correlativo sin huecos:** el `UPDATE series_comprobante … RETURNING` y el `INSERT` del comprobante van en **la misma transacción** (la fila de la serie queda bloqueada hasta el COMMIT); si algo falla, el número no se pierde. Único `(serie, correlativo)`.
+- **Emitir** solo para una cuenta `Pagada`. Una factura exige RUC y razón social (CHECK); una boleta de S/ 700 o más exige documento y nombre. Los montos: `op_gravada = total ÷ 1.18` redondeado, `igv = total − op_gravada`.
+- **Líneas:** Unica copia los platos no cancelados; PorItems, los ítems de la cuenta; PartesIguales y Montos, una línea "Por consumo". 🆕 `descuento numeric(10,2)` = suma de líneas − total (descuento global: nunca una línea negativa).
+- **SUNAT:** el comprobante se guarda ANTES de llamar al proveedor; sin respuesta queda `Pendiente` y se reenvía; un `Rechazado` se anula y se emite otro. Anular una boleta o factura aceptada comunica la baja. Implementación actual: `FacturacionFalsa` (`Sunat:Proveedor = Falso`, `Sunat:Entorno = Beta`).
+- CHECKs: `ck_comprobantes_factura_ruc`, `ck_comprobantes_montos` (≥ 0), `ck_comprobantes_motivo_anulacion`; `comprobante_detalles.cantidad > 0`. `local_id` y `cuenta_id` Restrict; detalles y envíos Cascade. Índice `(local_id, creado_en)`.
+- `enlace_pdf` varchar(500), `hash` varchar(100). `cliente_id` llega en 🔮 fase 2.
+
 ### 🆕 `comprobante_detalles`
 comprobante_id FK (Cascade) · descripcion varchar(200) · cantidad int · precio_unitario · total. Es una **copia**: no cambia aunque cambie la carta.
 En los modos `PartesIguales` y `Montos` lleva una sola línea: "Por consumo".
@@ -268,7 +336,7 @@ IConsultaDocumentos      ◀───────────  ApiConsultaDocume
 ```
 
 ### 🆕 `comprobante_envios`: bitácora de cada intento de envío a SUNAT
-comprobante_id FK (Cascade) · intento smallint · entorno (`Beta`/`Produccion`) · codigo_respuesta varchar(10) NULL ·
+comprobante_id FK (Cascade) · intento smallint (único con comprobante_id) · 🆕 operacion (`Emision`/`Baja`) · 🆕 resultado (`Aceptado`/`Rechazado`/NULL = sin respuesta) · entorno (`Beta`/`Produccion`) · codigo_respuesta varchar(10) NULL ·
 mensaje varchar(500) NULL · solicitud jsonb · respuesta jsonb · enviado_en.
 Sirve para depurar rechazos y reintentar sin perder la historia.
 
@@ -284,15 +352,83 @@ Sirve para depurar rechazos y reintentar sin perder la historia.
 
 Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda **solo** lo necesario para emitir comprobantes (Ley 29733 de protección de datos personales).
 
+🆕 v3.7 (2026-12-15, migración `AgregarDocumentosConsultados`), reglas:
+- Único `ux_documentos_consultados_documento (tipo_doc, numero)`; CHECK `tipo_doc IN ('DNI','RUC')`. Sin FK: la caché es global (sirve a todos los locales).
+- **Vigencia** (configurable en `ConsultaDocumentos`): DNI 365 días, RUC 7 días. Vencida, se vuelve a consultar y se actualiza la misma fila.
+- **Upsert atómico** (`INSERT … ON CONFLICT (tipo_doc, numero) DO UPDATE`): dos consultas simultáneas del mismo documento no chocan; se conservan `id` y `creado_en`.
+- **Datos mínimos:** de un DNI solo el nombre (sin dirección, estado ni condición). Un RUC se valida con su dígito verificador (módulo 11) antes de consultar.
+- **Proveedor caído:** se devuelve la consulta vencida marcada `desactualizado`; sin nada guardado, 503. Un documento que no existe (404) no se guarda.
+- **Al emitir** con DNI o RUC y sin nombre (o una factura sin dirección), se autocompleta desde la consulta, ANTES de la transacción del correlativo. DNI inexistente sin nombre: 422; consulta caída: se sigue sin completar y decide la regla del comprobante.
+- Implementación actual: `ConsultaDocumentosFalsa` (`ConsultaDocumentos:Proveedor = Falso`).
+
 ---
 
 ## 6. 🔮 Fase 2: clientes, promociones y reservas
 
-- `clientes`: tipo (`Cliente`/`Colaborador`), tipo_doc, num_doc (único si no es NULL), nombres, telefono, email, fecha_nacimiento NULL, acepta_promociones, usuario_id FK NULL.
-- `promociones`: nombre, descripcion, tipo_descuento (`Porcentaje`/`MontoFijo`), valor, vigente_desde/hasta, dirigida_a (`Todos`/`Clientes`/`Colaboradores`), activa. Más `promocion_locales`.
-- `reservas`: local_id, cliente_id, mesa_id NULL, fecha_hora, personas, estado (`Pendiente`/`Confirmada`/`Atendida`/`Cancelada`/`NoAsistio`), nota.
+- ✅ `clientes` (v3.8, migración `AgregarClientes`): cartera **global**, sin `local_id` (el mismo cliente en todas las sedes).
 
-Solo agregan tablas nuevas y columnas NULL (`pedidos.cliente_id`, `pedidos.promocion_id`, `comprobantes.cliente_id`). Se pueden incorporar después sin romper nada.
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | tipo | varchar(20) | `Cliente` / `Colaborador` |
+  | tipo_doc | varchar(10) NULL | `DNI` / `RUC` / `CE`; NULL = sin documento |
+  | num_doc | varchar(15) NULL | formato según su tipo (RUC con verificador) |
+  | nombres | varchar(200) | con DNI/RUC y sin nombre, se completa con la consulta (RN-102) |
+  | telefono, email | varchar(20) / varchar(150) NULL | email en minúsculas |
+  | fecha_nacimiento | date NULL | solo con consentimiento (RN-99) |
+  | acepta_promociones | boolean | `false` por defecto; solo se marca a pedido del cliente |
+  | consentimiento_en | timestamptz NULL | cuándo aceptó (RN-99) |
+  | anonimizado_en | timestamptz NULL | supresión de datos (RN-101); no vuelve atrás |
+  | usuario_id | uuid NULL FK → usuarios (SET NULL) | solo un `Colaborador` (RN-100) |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+
+  - Índices únicos parciales: `ux_clientes_documento` (tipo_doc, num_doc) `WHERE num_doc IS NOT NULL` (RN-54) y `ux_clientes_usuario` (usuario_id) `WHERE usuario_id IS NOT NULL` (RN-100). Ambos responden 409.
+  - CHECK: `ck_clientes_usuario_colaborador` (usuario_id solo en un colaborador), `ck_clientes_consentimiento` (aceptar promociones exige `consentimiento_en`; sin aceptarlas no hay `fecha_nacimiento`) y `ck_clientes_documento` (tipo y número van juntos).
+  - **Ley 29733:** un cliente no se borra; se **anonimiza** (`POST /api/clientes/{id}/anonimizar`). El nombre pasa a "Cliente anonimizado" y se vacían el documento, el contacto, la fecha de nacimiento, el consentimiento y el usuario. La fila queda para que pedidos, comprobantes y reservas sigan cuadrando, y el documento queda libre.
+  - Búsqueda por nombre con `ILIKE` sin índice (la tabla es chica); si crece, `pg_trgm`.
+- ✅ `promociones` (v3.9, migración `AgregarPromociones`): catálogo **global** de los dueños (`promociones.gestionar`), sin `local_id`.
+
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | nombre | varchar(100) | |
+  | descripcion | varchar(300) NULL | |
+  | tipo_descuento | varchar(20) | `Porcentaje` / `MontoFijo` |
+  | valor | numeric(10,2) | > 0; un porcentaje, hasta 100 (`ck_promociones_valor`) |
+  | vigente_desde, vigente_hasta | date, date NULL | calendario de **Lima**, ambas incluidas; sin hasta = no vence (`ck_promociones_vigencia`) |
+  | dirigida_a | varchar(20) | `Todos` / `Clientes` (cualquier cliente registrado) / `Colaboradores` |
+  | activa | boolean | |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+
+  Índice (activa, vigente_desde). Una promoción usada por un pedido no se borra (FK Restrict, 409): se desactiva (RN-107).
+- ✅ `promocion_locales`: PK (promocion_id, local_id). FK a promociones Cascade y a locales Restrict. Al menos una sede por promoción.
+- ✅ `pedidos` gana (todas NULL): `cliente_id` FK → clientes (Restrict), `promocion_id` FK → promociones (Restrict) y la **copia congelada** de la promoción `promocion_tipo`, `promocion_valor` y `promocion_publico` (RN-105; CHECK `ck_pedidos_promocion`: las cuatro van juntas).
+  - La promoción **calcula** `pedidos.descuento` (RN-104: una sola rebaja; un descuento manual quita la promoción). Por eso cuentas, comprobantes y reportes no cambian.
+  - Porcentaje: se recalcula al agregar o quitar platos (redondeo a 2 decimales, mitad hacia arriba). Monto fijo: tope en el subtotal.
+  - `comprobantes.cliente_id` **no** se agrega: se llega por comprobante → cuenta → pedido → cliente.
+- ✅ `reservas` (v4.0, migración `AgregarReservas`): la agenda de cada sede (`reservas.gestionar`), solo si `locales.reservas_habilitadas` (RN-56).
+
+  | Columna | Tipo | Notas |
+  |---|---|---|
+  | id | uuid PK | Guid v7 |
+  | local_id | uuid FK → locales (Restrict) | |
+  | cliente_id | uuid FK → clientes (Restrict) | obligatorio; no anonimizado al reservar |
+  | mesa_id | uuid NULL FK → mesas (Restrict) | opcional: se asigna después o al llegar |
+  | inicio, fin | timestamptz | UTC; la API habla en fecha y hora de **Lima**. `[inicio, fin)`, por defecto 120 min (`Reservas:DuracionMinutos`), de 30 a 360 |
+  | personas | int | 1 a 50 y, con mesa, no más que su capacidad |
+  | estado | varchar(20) | `Pendiente` → `Confirmada` → `Atendida` · `Cancelada` · `NoAsistio` (RN-109) |
+  | nota | varchar(300) NULL | pasa a las observaciones del pedido al llegar |
+  | motivo_cancelacion | varchar(200) NULL | solo en `Cancelada` |
+  | pedido_id | uuid NULL FK → pedidos (Restrict) | el pedido que abrió la llegada (RN-111) |
+  | creado_en, actualizado_en | timestamptz | auditoría |
+  | xmin (sistema) | xid | concurrencia optimista, como `pedidos` |
+
+  - **RN-108:** restricción de exclusión `ex_reservas_mesa_horario`: `EXCLUDE USING gist (mesa_id WITH =, tstzrange(inicio, fin, '[)') WITH &&) WHERE (mesa_id IS NOT NULL AND estado IN ('Pendiente','Confirmada'))`. Requiere la extensión `btree_gist`. Se escribe a mano en la migración, porque EF no sabe declararla, y su violación (23P01) responde 409.
+  - CHECKs: `ck_reservas_personas`, `ck_reservas_rango` (fin > inicio), `ck_reservas_motivo` y `ck_reservas_atendida_con_pedido` ((estado = 'Atendida') = (pedido_id IS NOT NULL)).
+  - Índice (local_id, inicio) para la agenda del día.
+  - **Llegada:** abre el pedido de Salón en la mesa, con el cliente, en el mismo `SaveChanges` que deja la reserva `Atendida`.
+
+Solo agregan tablas nuevas y columnas NULL. ✅ Fase 2 completa. Se pueden incorporar después sin romper nada.
 
 ---
 

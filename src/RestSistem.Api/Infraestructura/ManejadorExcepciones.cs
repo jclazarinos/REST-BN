@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+
 using Npgsql;
+
 using RestSistem.Application.Common.Exceptions;
+using RestSistem.Domain.Common;
 
 namespace RestSistem.Api.Infraestructura;
 
@@ -21,7 +24,10 @@ internal sealed class ManejadorExcepciones(
             NoEncontradoException e => (StatusCodes.Status404NotFound, "Recurso no encontrado", e.Message),
             ConflictoException e => (StatusCodes.Status409Conflict, "Conflicto", e.Message),
             NoAutorizadoException e => (StatusCodes.Status401Unauthorized, "No autorizado", e.Message),
+            AccesoDenegadoException e => (StatusCodes.Status403Forbidden, "Acceso denegado", e.Message),
             ReglaNegocioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
+            ReglaDominioException e => (StatusCodes.Status422UnprocessableEntity, "Regla de negocio", e.Message),
+            ServicioNoDisponibleException e => (StatusCodes.Status503ServiceUnavailable, "Servicio no disponible", e.Message),
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
                 (StatusCodes.Status409Conflict, "Conflicto", "El registro ya existe."),
             _ => (StatusCodes.Status500InternalServerError, "Error interno", "Ocurrió un error inesperado."),

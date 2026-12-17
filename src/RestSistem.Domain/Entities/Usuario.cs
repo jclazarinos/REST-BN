@@ -1,5 +1,4 @@
 using RestSistem.Domain.Common;
-using RestSistem.Domain.Enums;
 
 namespace RestSistem.Domain.Entities;
 
@@ -15,9 +14,6 @@ public class Usuario : Entidad
     public required string Email { get; set; }
 
     public string PasswordHash { get; set; } = string.Empty;
-
-    /// <summary>TEMPORAL: rol global antiguo. Se elimina en el bloque 3 (ver <see cref="RolLegacy"/>).</summary>
-    public RolLegacy Rol { get; set; }
 
     /// <summary>Dueños del negocio: acceso total a todos los locales, sin pasar por permisos.</summary>
     public bool EsSuperAdmin { get; set; }

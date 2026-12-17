@@ -4,8 +4,12 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+
 using RestSistem.Application.Common.Interfaces;
+using RestSistem.Domain.Entities;
+using RestSistem.Infrastructure.Documentos;
 using RestSistem.Infrastructure.Persistence;
+using RestSistem.Infrastructure.Sunat;
 using RestSistem.Infrastructure.Seguridad;
 
 namespace RestSistem.Infrastructure;
@@ -23,8 +27,48 @@ public static class DependencyInjection
             options.UseNpgsql(cadena).UseSnakeCaseNamingConvention();
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ILecturaDb, LecturaDb>(); // RN-114: el lado de lectura de CQRS, sobre el mismo contexto
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
+        services.AddScoped<INumeradorPedidos, NumeradorPedidos>();
+        services.AddScoped<INumeradorComprobantes, NumeradorComprobantes>();
+
+        // --- SUNAT (RN-90): por ahora solo existe la facturación falsa; el proveedor OSE/PSE real se elegirá después ---
+        services.AddOptions<SunatOptions>().BindConfiguration(SunatOptions.Seccion);
+        services.AddSingleton<IFacturacionElectronica>(sp =>
+        {
+            var sunat = sp.GetRequiredService<IOptions<SunatOptions>>();
+            return sunat.Value.Proveedor == SunatOptions.ProveedorFalso
+                ? new FacturacionFalsa(sunat)
+                : throw new InvalidOperationException($"El proveedor SUNAT \"{sunat.Value.Proveedor}\" no está implementado.");
+        });
+
+        // --- Consulta DNI/RUC (RN-51): por ahora solo la consulta falsa; el proveedor real se elegirá después ---
+        services.AddOptions<ConsultaDocumentosOptions>().BindConfiguration(ConsultaDocumentosOptions.Seccion);
+        services.AddSingleton<IConsultaDocumentos>(sp =>
+        {
+            var opciones = sp.GetRequiredService<IOptions<ConsultaDocumentosOptions>>().Value;
+            return opciones.Proveedor == ConsultaDocumentosOptions.ProveedorFalso
+                ? new ConsultaDocumentosFalsa()
+                : throw new InvalidOperationException($"El proveedor de consulta DNI/RUC \"{opciones.Proveedor}\" no está implementado.");
+        });
+        services.AddSingleton(sp =>
+        {
+            var opciones = sp.GetRequiredService<IOptions<ConsultaDocumentosOptions>>().Value;
+            return new VigenciaCache(opciones.DiasVigenciaDni, opciones.DiasVigenciaRuc);
+        });
+        services.AddScoped<ICacheDocumentos, CacheDocumentos>();
+
+        // --- Reservas (RN-108): duración por defecto ---
+        services.AddOptions<ReservasOptions>().BindConfiguration(ReservasOptions.Seccion);
+        services.AddSingleton(sp =>
+        {
+            var minutos = sp.GetRequiredService<IOptions<ReservasOptions>>().Value.DuracionMinutos;
+            return minutos is >= Reserva.DuracionMinima and <= Reserva.DuracionMaxima
+                ? new ConfiguracionReservas(minutos)
+                : throw new InvalidOperationException(
+                    $"Reservas:DuracionMinutos debe estar entre {Reserva.DuracionMinima} y {Reserva.DuracionMaxima}.");
+        });
 
         // --- Seguridad ---
         services.AddOptions<JwtOptions>()
@@ -40,7 +84,7 @@ public static class DependencyInjection
             .Configure<IOptions<JwtOptions>>((bearer, jwtOptions) =>
             {
                 var jwt = jwtOptions.Value;
-                bearer.MapInboundClaims = false; // conservar nombres cortos: sub, email, role
+                bearer.MapInboundClaims = false; // conservar nombres cortos: sub, email, local, perm
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -52,11 +96,11 @@ public static class DependencyInjection
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromSeconds(30),
                     NameClaimType = ClaimsApp.Nombre,
-                    RoleClaimType = ClaimsApp.Rol,
                 };
             });
 
-        services.AddAuthorization();
+        // Autorización por permisos (no por roles): ver Seguridad/Autorizacion.cs.
+        services.AddPoliticasDePermisos();
 
         // --- Salud ---
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("postgres");

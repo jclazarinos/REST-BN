@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+
 using RestSistem.Api.Infraestructura;
 using RestSistem.Application.Auth;
 using RestSistem.Application.Usuarios;
@@ -27,6 +28,18 @@ public sealed class AuthController(IAuthService auth, IUsuarioService usuarios) 
     public async Task<AuthResponse> Refresh(RefreshRequest request, CancellationToken ct) =>
         await auth.RefrescarAsync(request, ct);
 
+    /// <summary>
+    /// Cambia el local de trabajo de la sesión. Usa el refresh token como credencial
+    /// (lo rota) y devuelve tokens nuevos con los permisos del rol en ese local.
+    /// </summary>
+    [HttpPost("cambiar-local")]
+    [AllowAnonymous]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<AuthResponse> CambiarLocal(CambiarLocalRequest request, CancellationToken ct) =>
+        await auth.CambiarLocalAsync(request, ct);
+
     /// <summary>Revoca el refresh token (cerrar sesión).</summary>
     [HttpPost("logout")]
     [AllowAnonymous]
@@ -40,7 +53,7 @@ public sealed class AuthController(IAuthService auth, IUsuarioService usuarios) 
     /// <summary>Datos del usuario autenticado.</summary>
     [HttpGet("me")]
     [Authorize]
-    [ProducesResponseType<UsuarioDto>(StatusCodes.Status200OK)]
-    public async Task<UsuarioDto> Me(CancellationToken ct) =>
-        await usuarios.ObtenerAsync(User.UsuarioId(), ct);
+    [ProducesResponseType<UsuarioDetalleDto>(StatusCodes.Status200OK)]
+    public async Task<UsuarioDetalleDto> Me(CancellationToken ct) =>
+        await usuarios.ObtenerPropioAsync(ct);
 }

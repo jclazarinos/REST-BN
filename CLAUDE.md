@@ -7,7 +7,7 @@ El frontend vive en `../REST-FRONTEND` (otro repo); CORS en `Cors:Origenes`.
 ## Comandos
 
 ```bash
-docker compose up -d db                      # solo PostgreSQL (para dotnet run)
+docker compose up -d db                      # solo PostgreSQL (para dotnet run), en localhost:5433
 dotnet run --project src/RestSistem.Api      # API en http://localhost:5241/swagger
 docker compose up -d --build                 # todo en Docker → http://localhost:8080/swagger
 dotnet build RestSistem.slnx
@@ -25,14 +25,36 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 | Proyecto | Contiene | NO debe |
 |---|---|---|
 | `Domain` | Entidades, enums, reglas puras | Depender de nada (ni EF, ni ASP.NET) |
-| `Application` | Servicios (casos de uso), DTOs, interfaces, excepciones | Conocer Npgsql, HTTP o controllers |
+| `Application` | Casos de uso (commands y queries con Mediator; servicios en los módulos aún no migrados), DTOs, interfaces, excepciones | Conocer Npgsql, HTTP o controllers |
 | `Infrastructure` | `AppDbContext`, configuraciones EF, migraciones, JWT, hashing | Tener lógica de negocio |
 | `Api` | Controllers, manejador de excepciones, `Program.cs` | Tener lógica de negocio ni acceder a `DbContext` |
 
 **Módulo de referencia: `Categorias`.** Para crear un módulo nuevo, copia su patrón (usa la skill `/nuevo-modulo`):
 `Domain/Entities/Categoria.cs` → `Infrastructure/Persistence/Configurations/CategoriaConfiguration.cs` →
-`Application/Categorias/{CategoriaDtos,CategoriaService}.cs` → `Api/Controllers/CategoriasController.cs` →
+`Application/Categorias/{CategoriaDtos.cs, Consultas/*.cs, Comandos/*.cs}` → `Api/Controllers/CategoriasController.cs` →
 `tests/RestSistem.IntegrationTests/CategoriasTests.cs`.
+
+### CQRS con Mediator (RN-113 a RN-116; piloto: Categorias)
+
+`Categorias` ya usa CQRS ligero; los demás módulos siguen con su servicio (`IXxxService`) hasta que migren, uno por rama.
+Mismo PostgreSQL y mismo `AppDbContext`: solo se separan los caminos de lectura y de escritura.
+
+- **Un caso de uso, un archivo** con su mensaje y su handler: `Application/<Módulo>/Consultas/ListarX.cs`
+  (`record ... : IQuery<T>` + `internal sealed class ...Handler : IQueryHandler<,>`) y `Comandos/CrearX.cs`
+  (`ICommand<T>` o `ICommand` sin resultado, que devuelve `Unit`). Los handlers devuelven `ValueTask`.
+- **Despachador:** librería `Mediator` (martinothamar, MIT, generada al compilar; **no MediatR**). El controller solo recibe
+  `IMediator` y hace `await mediator.Send(...)`. `AddMediator` (en `Application/DependencyInjection.cs`) registra todos los
+  handlers como **Scoped** porque dependen del `AppDbContext`: no se registran a mano.
+- **Las queries solo leen** con `ILecturaDb` (cada propiedad ya trae `AsNoTracking` y no hay `SaveChangesAsync`); proyectan
+  con una expresión compartida (`CategoriaDto.Proyeccion`). Al migrar un módulo, agrega a `ILecturaDb` y a `LecturaDb` las
+  entidades que lean sus queries. Los **commands** escriben con `IAppDbContext`.
+- **Guardado explícito:** cada command llama a `SaveChangesAsync` por su cuenta. Ningún behavior del pipeline guarda ni
+  abre transacciones (rompería la emisión de comprobantes, que llama a SUNAT fuera de la transacción del correlativo).
+- **El contrato HTTP no cambia:** el `Request` sigue siendo el cuerpo HTTP (con sus DataAnnotations) y el command lo envuelve
+  junto con el id de la ruta (`ActualizarCategoriaCommand(Guid Id, ActualizarCategoriaRequest Datos)`). Una query sin datos de
+  ruta puede ser el propio objeto del query string (`ListarCategoriasQuery : PaginacionQuery, IQuery<...>`).
+  Al migrar un módulo, compara `/openapi/v1.json` antes y después: debe salir idéntico.
+- Las excepciones de negocio y `ManejadorExcepciones` siguen igual (el Result pattern está pospuesto).
 
 ## Reglas del proyecto
 
@@ -40,11 +62,16 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 - **Entidades:** heredan de `Entidad` (Id Guid v7 + `CreadoEn`/`ActualizadoEn` automáticos). Las longitudes máximas son constantes en la entidad (`NombreMaxLength`) y se reutilizan en la configuración de EF y en los DTOs.
 - **Nunca exponer entidades** en la API: siempre DTO (`record`) con `static Desde(entidad)`.
 - **Validación de forma** con DataAnnotations en los Request (el `[ApiController]` devuelve 400 automáticamente). La **validación de negocio** va en el servicio, lanzando excepciones.
-- **Errores:** los servicios lanzan `NoEncontradoException` (404), `ConflictoException` (409), `NoAutorizadoException` (401) o `ReglaNegocioException` (422). `ManejadorExcepciones` las traduce a ProblemDetails. **Nada de try/catch en los controllers.**
+- **Errores:** los servicios lanzan `NoEncontradoException` (404), `ConflictoException` (409), `NoAutorizadoException` (401), `ReglaNegocioException` (422) o `ServicioNoDisponibleException` (503, un servicio externo caído sin alternativa). `ManejadorExcepciones` las traduce a ProblemDetails. **Nada de try/catch en los controllers.**
 - **Consultas EF:** usa `AsNoTracking()` en lecturas, proyecta con `Select` a DTO, filtra y pagina en la BD (`PaginarAsync`) y no en memoria. Usa `Include` solo si hace falta. Pasa siempre el `CancellationToken`.
 - **BD:** nombres en snake_case (automático). Los enums se guardan como texto (`HasConversion<string>()`). Cada entidad nueva lleva su `IEntityTypeConfiguration` y su `DbSet` en `IAppDbContext` **y** en `AppDbContext`.
 - **Migraciones:** nunca editar ni borrar una migración ya aplicada o commiteada; para corregir, crea una nueva. Revisa siempre el archivo generado antes de aplicarlo.
-- **Seguridad:** `[Authorize]` por defecto en los controllers. Para escribir, usa `[Authorize(Roles = Roles.X)]` con las constantes de `Api/Infraestructura/Roles.cs`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
+- **Seguridad, por PERMISOS (nunca por roles):** `[Authorize]` por defecto en los controllers, y `[Authorize(Policy = Permisos.X)]` en cada acción que lo requiera, con las constantes de `Domain/Seguridad/Permisos.cs`. **Nunca** `[Authorize(Roles = …)]`: los roles son datos que los dueños editan. ¿Falta un permiso? Agrega la constante **y** su entrada en `Permisos.Catalogo` (un test lo exige); se siembra al arrancar.
+Si un rol base debe traerlo, agrégalo también a su lista en `SemillaSeguridad.RolesBase`: en las BD que ya existen se le agrega
+solo, una vez, en el arranque en que aparece (RN-112; los roles base se reconocen por `roles.codigo`, no por el nombre). El JWT lleva `local` (local de la sesión), `perm` (permisos del rol en ese local) y `sa` (super admin, pasa todo). El local de la sesión se lee con `User.LocalId()`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
+- **Agregado `Pedido`:** sus platos, su entrega (delivery) y sus cuentas con ítems y pagos (caja) solo cambian a través de `Pedido`, cargado completo con `ConAgregado()` (`Application/Pedidos/PedidoConsultas.cs`). La concurrencia es optimista sobre la raíz (RN-73: `xmin`, y `AppDbContext` marca el pedido si cambia cualquier parte); un choque responde 409. Modificar una parte sin su pedido cargado lanza `InvalidOperationException`. `TurnoCaja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, que debe estar cargado.
+- **Servicios externos** (SUNAT, DNI/RUC): una interfaz en `Application/Common/Interfaces` y la implementación en Infrastructure. Nunca se llaman dentro de una transacción; en los tests de integración, `ApiFactory.Sunat` (`SunatDePrueba`, por local) y `ApiFactory.Documentos` (`ConsultaDocumentosDePrueba`, por número) se programan para rechazar, no responder o fallar.
+- **Tests con personal:** `api.CrearClientePersonalAsync("Mesero")` da un cliente autenticado con ese rol base en el local principal; `CrearPersonalAsync(rol, locales…)` y `CrearLocalAsync()` sirven para escenarios con varios locales.
 - **Versiones NuGet** solo en `Directory.Packages.props` (línea 10.0.x; EF/ASP.NET 11 requieren net11.0). En los `.csproj` no se pone `Version`.
 - **Tests:** cada endpoint nuevo lleva tests de integración que cubran el camino feliz, 400, 401/403, 404 y 409 cuando apliquen. Usa `Json.Unico("prefijo")` para datos únicos, porque la BD se comparte entre tests.
 
@@ -59,7 +86,31 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 
 El diseño de todas las tablas (actuales y futuras) está en [docs/modelo-datos.md](docs/modelo-datos.md). **Léelo antes de crear un módulo** y mantenlo actualizado si cambia una tabla.
 
+## Diseño: primero el Venn Board
+
+Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligatorio:
+
+1. **Diseñar** en el Venn Board (artefacto "Venn Board de módulos", tablero "RestSistem") los casos de uso, reglas, entidades y tablas. Espera el OK del usuario.
+2. **Crear las tareas** en el Kanban del mismo board: cada elemento a programar pasa a `Por hacer` (o `En curso` si se programa enseguida) con **subtareas verificables** (archivo, endpoint, test concreto). Sin tareas no se programa.
+3. **Programar** contra esas tareas, marcando las subtareas a medida que se cumplen.
+4. **Cerrar**: `Hecho` solo si cumple la "Definición de terminado" (con sus tests); si falta algo (p. ej. tests), `En revisión` con esa subtarea sin marcar. En el board, la descripción pasa a `✅ Implementado`.
+
 ## Dominio (roles)
 
 `Admin` (todo), `Mesero` (mesas y pedidos), `Cocinero` (cola de cocina), `Cajero` (cobros y cierre de caja).
-Módulos pendientes: Productos (platos de la carta), Mesas, Pedidos (+ detalle), Cocina, Pagos/Caja.
+Hechos: Acceso (locales, roles, permisos, personal), Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy),
+Salón y pedidos (mesas, tomar pedido, platos, ver, pedir cuenta, cancelar, descuento, concurrencia), Cocina (cola, pase, avanzar y entregar platos)
+Delivery (`/api/delivery`: registrar, panel, corregir, despachar, entregado o fallido) y Caja (`/api/caja/turnos`: abrir, mi turno, cerrar
+con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas) y Comprobantes
+(series por local, emitir nota de venta/boleta/factura con correlativo sin huecos, SUNAT detrás de `IFacturacionElectronica` con `FacturacionFalsa`, anular, reenviar)
+DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
+y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
+Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
+para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza) y Promociones (`/api/promociones` con
+`promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público; `PUT /api/pedidos/{id}/cliente` y
+`/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él) y Reservas
+(`/api/reservas` con `reservas.gestionar`: agenda del día en hora de Lima, confirmar, cancelar, no asistió y llegada, que abre el pedido de
+salón con el cliente; una mesa no tiene dos reservas activas que se crucen: restricción de exclusión `ex_reservas_mesa_horario` con
+`btree_gist`, escrita a mano en la migración y traducida a 409 en `AppDbContext`).
+Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
+El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

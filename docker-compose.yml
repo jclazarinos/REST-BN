@@ -14,7 +14,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      # 5433 en el host: el 5432 suele estar ocupado por un PostgreSQL instalado en Windows.
+      # Dentro de la red de Docker sigue siendo db:5432 (lo usa el contenedor api).
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

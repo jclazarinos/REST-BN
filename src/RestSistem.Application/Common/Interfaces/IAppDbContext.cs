@@ -21,6 +21,38 @@ public interface IAppDbContext
 
     // Carta
     DbSet<Categoria> Categorias { get; }
+    DbSet<Producto> Productos { get; }
+    DbSet<ProductoLocal> ProductoLocales { get; }
+
+    // Salón y pedidos
+    DbSet<Mesa> Mesas { get; }
+    DbSet<Pedido> Pedidos { get; }
+    DbSet<PedidoDetalle> PedidoDetalles { get; }
+    DbSet<ContadorPedido> ContadoresPedido { get; }
+
+    // Delivery
+    DbSet<Entrega> Entregas { get; }
+
+    // Caja
+    DbSet<TurnoCaja> TurnosCaja { get; }
+    DbSet<Cuenta> Cuentas { get; }
+    DbSet<CuentaItem> CuentaItems { get; }
+    DbSet<Pago> Pagos { get; }
+
+    // Comprobantes
+    DbSet<SerieComprobante> SeriesComprobante { get; }
+    DbSet<Comprobante> Comprobantes { get; }
+    DbSet<ComprobanteDetalle> ComprobanteDetalles { get; }
+    DbSet<ComprobanteEnvio> ComprobanteEnvios { get; }
+
+    // Servicios externos
+    DbSet<DocumentoConsultado> DocumentosConsultados { get; }
+
+    // Fase 2: clientes, promociones y reservas
+    DbSet<Cliente> Clientes { get; }
+    DbSet<Promocion> Promociones { get; }
+    DbSet<PromocionLocal> PromocionLocales { get; }
+    DbSet<Reserva> Reservas { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
