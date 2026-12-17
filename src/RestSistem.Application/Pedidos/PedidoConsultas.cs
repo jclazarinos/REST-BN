@@ -7,8 +7,11 @@ using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Application.Pedidos;
 
-/// <summary>Consultas de pedidos compartidas por Salón, Delivery y Caja.</summary>
-internal static class PedidoConsultas
+/// <summary>
+/// Consultas de pedidos compartidas por Salón, Delivery y Caja, y por PedidoRepositorio (Infrastructure, RN-117): por eso
+/// es pública. Así la regla de visibilidad y la carga del agregado se escriben una sola vez.
+/// </summary>
+public static class PedidoConsultas
 {
     /// <summary>
     /// El agregado completo para MODIFICARLO (con tracking): platos, entrega, cuentas, sus ítems y sus pagos. Las reglas
@@ -16,7 +19,7 @@ internal static class PedidoConsultas
     /// Una sola consulta: multiplica filas (platos × cuentas × ítems × pagos), pero un pedido tiene pocas, y así no hace
     /// falta referenciar EF Relational (AsSplitQuery) desde Application.
     /// </summary>
-    internal static IQueryable<Pedido> ConAgregado(this IQueryable<Pedido> pedidos) =>
+    public static IQueryable<Pedido> ConAgregado(this IQueryable<Pedido> pedidos) =>
         pedidos
             .Include(p => p.Detalles)
             .Include(p => p.Entrega)
@@ -28,7 +31,7 @@ internal static class PedidoConsultas
     /// ni siquiera se confirma que exista. "pedidos.crear O pedidos.ver_todos": una policy exige un solo permiso,
     /// así que la O se resuelve aquí.
     /// </summary>
-    internal static IQueryable<Pedido> Visibles(this IQueryable<Pedido> pedidos, IUsuarioActual actual)
+    public static IQueryable<Pedido> Visibles(this IQueryable<Pedido> pedidos, IUsuarioActual actual)
     {
         var localId = LocalDeLaSesion(actual);
 
@@ -48,6 +51,6 @@ internal static class PedidoConsultas
         return pedidos;
     }
 
-    internal static Guid LocalDeLaSesion(IUsuarioActual actual) =>
+    public static Guid LocalDeLaSesion(IUsuarioActual actual) =>
         actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para trabajar con sus pedidos.");
 }

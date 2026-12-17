@@ -11,7 +11,7 @@ using RestSistem.Infrastructure.Persistence.Configurations;
 namespace RestSistem.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider reloj)
-    : DbContext(options), IAppDbContext
+    : DbContext(options), IAppDbContext, IUnidadDeTrabajo
 {
     // Acceso
     public DbSet<Local> Locales => Set<Local>();
@@ -101,6 +101,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-108: dos reservas activas de la misma mesa se cruzan (restricción de exclusión, no índice único).
         [ReservaConfiguration.ExclusionMesaHorario] = "La mesa ya está reservada en ese horario.",
     };
+
+    /// <summary>RN-118: la unidad de trabajo es este mismo guardado (toca las raíces, compara xmin y traduce a 409).</summary>
+    Task IUnidadDeTrabajo.GuardarAsync(CancellationToken ct) => SaveChangesAsync(ct);
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
