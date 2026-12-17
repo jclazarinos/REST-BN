@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using RestSistem.Api.Infraestructura;
 using RestSistem.Application;
 using RestSistem.Application.Common.Interfaces;
@@ -15,14 +14,21 @@ builder.Services.AddInfrastructure();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioActual, UsuarioActual>();
 
+// La misma configuración JSON para los controllers y para la que lee el generador de OpenAPI (ver OpcionesJson).
 builder.Services
     .AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => OpcionesJson.Configurar(o.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(o => OpcionesJson.Configurar(o.SerializerOptions));
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ManejadorExcepciones>();
 
-builder.Services.AddOpenApi(o => o.AddDocumentTransformer<OpenApiBearer>());
+builder.Services.AddOpenApi(o =>
+{
+    o.AddDocumentTransformer<OpenApiBearer>();
+    o.AddOperationTransformer<OpenApiParametrosDeRuta>();
+    o.AddSchemaTransformer<OpenApiEnumsComoTexto>();
+});
 
 // CORS para el frontend (REST-FRONTEND). Orígenes en Cors:Origenes.
 const string PoliticaFrontend = "frontend";
@@ -37,9 +43,14 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-if (app.Environment.IsDevelopment())
+// El documento (contrato del frontend) también en Testing, para que los tests de integración lo verifiquen.
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
     app.MapOpenApi(); // /openapi/v1.json
+}
+
+if (app.Environment.IsDevelopment())
+{
     app.UseSwaggerUI(o =>
     {
         o.SwaggerEndpoint("/openapi/v1.json", "RestSistem API v1");
