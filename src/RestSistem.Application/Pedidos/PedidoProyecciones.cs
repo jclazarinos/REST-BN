@@ -6,8 +6,9 @@ using RestSistem.Domain.Entities;
 namespace RestSistem.Application.Pedidos;
 
 /// <summary>
-/// Lecturas de pedidos como IQueryable (se traducen a SQL): las usan PedidoService y DeliveryService para devolver
-/// exactamente el mismo PedidoDto. El subtotal sigue RN-31 (solo platos no cancelados), igual que Pedido.Subtotal().
+/// Lecturas de pedidos como IQueryable (se traducen a SQL): las usan las queries de Pedidos (PedidoLectura, ListarPedidos),
+/// DeliveryService y PedidoPromocionService para devolver exactamente el mismo PedidoDto. El subtotal sigue RN-31 (solo
+/// platos no cancelados), igual que Pedido.Subtotal().
 /// </summary>
 internal static class PedidoProyecciones
 {

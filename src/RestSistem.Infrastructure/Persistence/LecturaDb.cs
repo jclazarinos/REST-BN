@@ -12,4 +12,8 @@ namespace RestSistem.Infrastructure.Persistence;
 internal sealed class LecturaDb(AppDbContext db) : ILecturaDb
 {
     public IQueryable<Categoria> Categorias => db.Categorias.AsNoTracking();
+
+    public IQueryable<Mesa> Mesas => db.Mesas.AsNoTracking();
+
+    public IQueryable<Pedido> Pedidos => db.Pedidos.AsNoTracking();
 }

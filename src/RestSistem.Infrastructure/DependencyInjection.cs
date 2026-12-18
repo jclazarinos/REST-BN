@@ -28,6 +28,9 @@ public static class DependencyInjection
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ILecturaDb, LecturaDb>(); // RN-114: el lado de lectura de CQRS, sobre el mismo contexto
+        // RN-118: el mismo AppDbContext de la petición, para que repositorio y guardado compartan el ChangeTracker.
+        services.AddScoped<IUnidadDeTrabajo>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IPedidoRepositorio, PedidoRepositorio>(); // RN-117: el agregado Pedido, siempre completo
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
         services.AddScoped<INumeradorPedidos, NumeradorPedidos>();

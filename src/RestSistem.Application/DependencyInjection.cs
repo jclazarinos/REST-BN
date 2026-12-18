@@ -44,7 +44,7 @@ public static class DependencyInjection
         // Salón y pedidos
         services.AddScoped<IMesaService, MesaService>();
         services.AddScoped<PlatosDelPedido>(); // compartido por Salón y Delivery
-        services.AddScoped<IPedidoService, PedidoService>();
+        // Los pedidos ya no tienen servicio: sus queries y commands los registra AddMediator (RN-113, RN-117).
 
         // Cocina
         services.AddScoped<ICocinaService, CocinaService>();

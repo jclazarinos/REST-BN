@@ -7,7 +7,7 @@ using RestSistem.Domain.Entities;
 namespace RestSistem.Application.Pedidos;
 
 /// <summary>
-/// Cómo entran platos a un pedido, compartido por Salón (PedidoService) y Delivery (DeliveryService): validar contra la
+/// Cómo entran platos a un pedido, compartido por Salón (CrearPedido y AgregarDetalles, en Pedidos/Comandos) y Delivery (DeliveryService): validar contra la
 /// carta de hoy de la sede (RN-24) y agregarlos con el precio copiado de la sede (RN-28). Son dos pasos separados a
 /// propósito: al crear un pedido se valida ANTES de pedir el número del día, para no gastarlo en un pedido inválido.
 /// </summary>

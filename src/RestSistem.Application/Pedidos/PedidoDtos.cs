@@ -71,20 +71,6 @@ public sealed record PedidoResumenDto(
     decimal Total,
     DateTime CreadoEn);
 
-/// <summary>
-/// Filtros opcionales del listado (?estado=Abierto&amp;mesaId=…&amp;fecha=2026-12-14&amp;pagina=1&amp;tamano=20).
-/// Sin fecha no se asume "hoy": el cliente la manda si la quiere (así se pueden buscar pedidos de otros días).
-/// </summary>
-public sealed record ListarPedidosQuery : PaginacionQuery
-{
-    public EstadoPedido? Estado { get; init; }
-
-    public Guid? MesaId { get; init; }
-
-    /// <summary>Fecha de Lima en que se abrió el pedido (la misma que acompaña al número del día).</summary>
-    public DateOnly? Fecha { get; init; }
-}
-
 /// <summary>Un plato a pedir. El precio no viaja: lo pone el servidor con el de la sede (RN-28).</summary>
 public sealed record DetallePedidoRequest
 {
