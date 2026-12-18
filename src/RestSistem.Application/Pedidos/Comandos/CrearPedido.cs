@@ -64,14 +64,17 @@ internal sealed class CrearPedidoHandler(
             throw new ReglaNegocioException("Un pedido de salón necesita una mesa.");
         }
 
-        var pedidosDelLocal = lectura.Pedidos;
+        // RN-64: una mesa está ocupada si tiene un pedido activo (Abierto o PorCobrar), como el índice ux_pedidos_mesa_activa.
+        // De cualquier local: el filtro por local ya lo aplica la mesa. EF la traduce como subconsulta (EXISTS).
+        var pedidosActivos = lectura.Pedidos
+            .Where(p => p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar);
         var mesa = await lectura.Mesas
             .Where(m => m.Id == mesaId && m.LocalId == localId)
             .Select(m => new
             {
                 m.Numero,
                 m.Activa,
-                Ocupada = pedidosDelLocal.Any(p => p.MesaId == m.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar)),
+                Ocupada = pedidosActivos.Any(p => p.MesaId == m.Id),
             })
             .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Mesa", mesaId);
