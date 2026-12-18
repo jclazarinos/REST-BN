@@ -21,7 +21,7 @@ public interface IDeliveryService
 }
 
 /// <summary>
-/// Pedidos Delivery del local de la sesión. Mismo reparto que PedidoService: el servicio resuelve lo que necesita la BD
+/// Pedidos Delivery del local de la sesión. Mismo reparto que los commands de Pedidos (Pedidos/Comandos): el servicio resuelve lo que necesita la BD
 /// o la sesión (local, delivery habilitado, carta, número del día); el agregado Pedido custodia el ciclo de la entrega
 /// y las reglas entre platos y entrega (RN-74 a RN-78). El permiso (delivery.gestionar) lo exige el controller.
 /// </summary>

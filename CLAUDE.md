@@ -34,9 +34,9 @@ Las dependencias van solo hacia adentro: `Api → Infrastructure → Application
 `Application/Categorias/{CategoriaDtos.cs, Consultas/*.cs, Comandos/*.cs}` → `Api/Controllers/CategoriasController.cs` →
 `tests/RestSistem.IntegrationTests/CategoriasTests.cs`.
 
-### CQRS con Mediator (RN-113 a RN-116; piloto: Categorias)
+### CQRS con Mediator (RN-113 a RN-118; piloto: Categorias; agregado: Pedidos)
 
-`Categorias` ya usa CQRS ligero; los demás módulos siguen con su servicio (`IXxxService`) hasta que migren, uno por rama.
+`Categorias` y `Pedidos` ya usan CQRS ligero; los demás módulos siguen con su servicio (`IXxxService`) hasta que migren, uno por rama.
 Mismo PostgreSQL y mismo `AppDbContext`: solo se separan los caminos de lectura y de escritura.
 
 - **Un caso de uso, un archivo** con su mensaje y su handler: `Application/<Módulo>/Consultas/ListarX.cs`
@@ -47,7 +47,14 @@ Mismo PostgreSQL y mismo `AppDbContext`: solo se separan los caminos de lectura 
   handlers como **Scoped** porque dependen del `AppDbContext`: no se registran a mano.
 - **Las queries solo leen** con `ILecturaDb` (cada propiedad ya trae `AsNoTracking` y no hay `SaveChangesAsync`); proyectan
   con una expresión compartida (`CategoriaDto.Proyeccion`). Al migrar un módulo, agrega a `ILecturaDb` y a `LecturaDb` las
-  entidades que lean sus queries. Los **commands** escriben con `IAppDbContext`.
+  entidades que lean sus queries. Los **commands** de un módulo simple (como `Categorias`) escriben con `IAppDbContext`.
+- **Commands sobre un agregado (RN-117 y RN-118; referencia: `Application/Pedidos/Comandos`):** cargan la raíz SOLO con su
+  repositorio (`IPedidoRepositorio.CargarVisibleAsync`: agregado completo, con tracking y con la visibilidad de la sesión,
+  RN-23/RN-32 → 404), aplican la regla en la entidad y guardan con `IUnidadDeTrabajo.GuardarAsync` (mismo `SaveChangesAsync`:
+  `xmin` → 409, RN-73). El repositorio es solo del lado de escritura: no lista ni proyecta DTOs. Para responder, el command usa la
+  misma lectura que la query (`PedidoLectura.ObtenerAsync` con `ILecturaDb`), no envía otra query por el mediator. Interfaces
+  en `Application/Common/Interfaces`, implementación en `Infrastructure/Persistence` (`PedidoRepositorio`; `AppDbContext`
+  implementa `IUnidadDeTrabajo`).
 - **Guardado explícito:** cada command llama a `SaveChangesAsync` por su cuenta. Ningún behavior del pipeline guarda ni
   abre transacciones (rompería la emisión de comprobantes, que llama a SUNAT fuera de la transacción del correlativo).
 - **El contrato HTTP no cambia:** el `Request` sigue siendo el cuerpo HTTP (con sus DataAnnotations) y el command lo envuelve
@@ -69,7 +76,7 @@ Mismo PostgreSQL y mismo `AppDbContext`: solo se separan los caminos de lectura 
 - **Seguridad, por PERMISOS (nunca por roles):** `[Authorize]` por defecto en los controllers, y `[Authorize(Policy = Permisos.X)]` en cada acción que lo requiera, con las constantes de `Domain/Seguridad/Permisos.cs`. **Nunca** `[Authorize(Roles = …)]`: los roles son datos que los dueños editan. ¿Falta un permiso? Agrega la constante **y** su entrada en `Permisos.Catalogo` (un test lo exige); se siembra al arrancar.
 Si un rol base debe traerlo, agrégalo también a su lista en `SemillaSeguridad.RolesBase`: en las BD que ya existen se le agrega
 solo, una vez, en el arranque en que aparece (RN-112; los roles base se reconocen por `roles.codigo`, no por el nombre). El JWT lleva `local` (local de la sesión), `perm` (permisos del rol en ese local) y `sa` (super admin, pasa todo). El local de la sesión se lee con `User.LocalId()`. Ningún secreto va en `appsettings.json` (en producción se pasan por variables de entorno: `Jwt__Key`, `ConnectionStrings__Default`).
-- **Agregado `Pedido`:** sus platos, su entrega (delivery) y sus cuentas con ítems y pagos (caja) solo cambian a través de `Pedido`, cargado completo con `ConAgregado()` (`Application/Pedidos/PedidoConsultas.cs`). La concurrencia es optimista sobre la raíz (RN-73: `xmin`, y `AppDbContext` marca el pedido si cambia cualquier parte); un choque responde 409. Modificar una parte sin su pedido cargado lanza `InvalidOperationException`. `TurnoCaja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, que debe estar cargado.
+- **Agregado `Pedido`:** sus platos, su entrega (delivery) y sus cuentas con ítems y pagos (caja) solo cambian a través de `Pedido`, cargado completo: en los commands de Pedidos, con `IPedidoRepositorio` (RN-117); Caja, Delivery, Promociones, Cocina y Reservas siguen con `ConAgregado()` (`Application/Pedidos/PedidoConsultas.cs`) hasta que migren. La concurrencia es optimista sobre la raíz (RN-73: `xmin`, y `AppDbContext` marca el pedido si cambia cualquier parte); un choque responde 409. Modificar una parte sin su pedido cargado lanza `InvalidOperationException`. `TurnoCaja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, que debe estar cargado.
 - **Servicios externos** (SUNAT, DNI/RUC): una interfaz en `Application/Common/Interfaces` y la implementación en Infrastructure. Nunca se llaman dentro de una transacción; en los tests de integración, `ApiFactory.Sunat` (`SunatDePrueba`, por local) y `ApiFactory.Documentos` (`ConsultaDocumentosDePrueba`, por número) se programan para rechazar, no responder o fallar.
 - **Tests con personal:** `api.CrearClientePersonalAsync("Mesero")` da un cliente autenticado con ese rol base en el local principal; `CrearPersonalAsync(rol, locales…)` y `CrearLocalAsync()` sirven para escenarios con varios locales.
 - **Versiones NuGet** solo en `Directory.Packages.props` (línea 10.0.x; EF/ASP.NET 11 requieren net11.0). En los `.csproj` no se pone `Version`.
