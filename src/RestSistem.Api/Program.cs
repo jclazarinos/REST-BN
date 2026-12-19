@@ -21,6 +21,7 @@ builder.Services
 builder.Services.ConfigureHttpJsonOptions(o => OpcionesJson.Configurar(o.SerializerOptions));
 
 builder.Services.AddProblemDetails();
+builder.Services.AddLimiteLogin(); // RN-122
 builder.Services.AddExceptionHandler<ManejadorExcepciones>();
 
 builder.Services.AddOpenApi(o =>
@@ -59,6 +60,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors(PoliticaFrontend);
+app.UseRateLimiter(); // solo actúa en los endpoints con [EnableRateLimiting] (el login)
 app.UseAuthentication();
 app.UseAuthorization();
 

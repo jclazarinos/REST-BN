@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 using RestSistem.Api.Infraestructura;
 using RestSistem.Application.Auth;
@@ -12,11 +13,13 @@ namespace RestSistem.Api.Controllers;
 [Produces("application/json")]
 public sealed class AuthController(IAuthService auth, IUsuarioService usuarios) : ControllerBase
 {
-    /// <summary>Inicia sesión y devuelve access token + refresh token.</summary>
+    /// <summary>Inicia sesión y devuelve access token + refresh token. Más de 10 intentos por minuto desde una IP: 429 (RN-122).</summary>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(LimiteLogin.Politica)]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<AuthResponse> Login(LoginRequest request, CancellationToken ct) =>
         await auth.LoginAsync(request, ct);
 
@@ -49,6 +52,19 @@ public sealed class AuthController(IAuthService auth, IUsuarioService usuarios) 
         await auth.LogoutAsync(request, ct);
         return NoContent();
     }
+
+    /// <summary>
+    /// CU-58: cambia la propia contraseña. Corta las demás sesiones (RN-120) y devuelve tokens nuevos para seguir en
+    /// esta. La actual incorrecta o una nueva igual a la actual: 422 (no 401, para no disparar la renovación de sesión).
+    /// </summary>
+    [HttpPost("cambiar-password")]
+    [Authorize]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<AuthResponse> CambiarPassword(CambiarPasswordRequest request, CancellationToken ct) =>
+        await auth.CambiarPasswordAsync(request, ct);
 
     /// <summary>Datos del usuario autenticado.</summary>
     [HttpGet("me")]

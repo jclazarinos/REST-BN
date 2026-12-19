@@ -36,6 +36,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("BaseDatos:AdminEmail", AdminEmail);
         builder.UseSetting("BaseDatos:AdminPassword", AdminPassword);
 
+        // RN-122: todos los tests comparten la misma "IP" y hacen cientos de logins por minuto. LimiteLoginTests usa su
+        // propio host (WithWebHostBuilder) con un límite bajo.
+        builder.UseSetting("LimiteLogin:PorMinuto", "100000");
+
         // SUNAT programable por local en lugar de FacturacionFalsa (ver SunatDePrueba).
         builder.ConfigureTestServices(s => s.AddSingleton<IFacturacionElectronica>(Sunat));
 

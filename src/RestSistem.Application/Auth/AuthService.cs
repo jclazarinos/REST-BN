@@ -14,12 +14,14 @@ public interface IAuthService
     Task<AuthResponse> RefrescarAsync(RefreshRequest request, CancellationToken ct);
     Task<AuthResponse> CambiarLocalAsync(CambiarLocalRequest request, CancellationToken ct);
     Task LogoutAsync(RefreshRequest request, CancellationToken ct);
+    Task<AuthResponse> CambiarPasswordAsync(CambiarPasswordRequest request, CancellationToken ct);
 }
 
 internal sealed class AuthService(
     IAppDbContext db,
     IPasswordHasher passwordHasher,
     ITokenService tokenService,
+    IUsuarioActual actual,
     TimeProvider reloj) : IAuthService
 {
     private const string SinLocales = "No tienes locales asignados. Pide a un administrador que te asigne a uno.";
@@ -72,8 +74,8 @@ internal sealed class AuthService(
         }
 
         // Conserva el local de la sesión si TODAVÍA tiene acceso; si se lo quitaron, queda sin local.
-        Guid? localId = token.LocalId is { } actual && disponibles.Any(l => l.Id == actual)
-            ? actual
+        Guid? localId = token.LocalId is { } localDelToken && disponibles.Any(l => l.Id == localDelToken)
+            ? localDelToken
             : disponibles.Count == 1 ? disponibles[0].Id : null;
 
         return await EmitirTokensAsync(token.Usuario, localId, disponibles, ct);
@@ -104,6 +106,46 @@ internal sealed class AuthService(
             token.RevocadoEn = reloj.GetUtcNow().UtcDateTime;
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    /// <summary>
+    /// CU-58. La actual incorrecta responde 422 y no 401: un 401 haría que el frontend intente renovar la sesión (RF-02).
+    /// Corta TODAS sus sesiones (RN-120) y devuelve tokens nuevos en el mismo local, así esta sesión sigue sin volver a entrar.
+    /// </summary>
+    public async Task<AuthResponse> CambiarPasswordAsync(CambiarPasswordRequest request, CancellationToken ct)
+    {
+        var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == actual.Id, ct);
+        if (usuario is null || !usuario.Activo)
+        {
+            throw new NoAutorizadoException();
+        }
+
+        if (!passwordHasher.Verificar(usuario.PasswordHash, request.Actual))
+        {
+            throw new ReglaNegocioException("La contraseña actual no es correcta.");
+        }
+
+        if (passwordHasher.Verificar(usuario.PasswordHash, request.Nueva))
+        {
+            throw new ReglaNegocioException("La nueva contraseña debe ser distinta de la actual.");
+        }
+
+        usuario.PasswordHash = passwordHasher.Hash(request.Nueva);
+        await SesionesUsuario.RevocarTodasAsync(db, usuario.Id, reloj.GetUtcNow().UtcDateTime, ct);
+
+        var disponibles = await LocalesDisponiblesAsync(usuario, ct);
+        if (!usuario.EsSuperAdmin && disponibles.Count == 0)
+        {
+            await db.SaveChangesAsync(ct); // la contraseña cambia igual; sin locales no hay sesión que devolver
+            throw new AccesoDenegadoException(SinLocales);
+        }
+
+        // Mismo criterio que el refresh: conserva el local de la sesión si todavía tiene acceso.
+        Guid? localId = actual.LocalId is { } sesion && disponibles.Any(l => l.Id == sesion)
+            ? sesion
+            : disponibles.Count == 1 ? disponibles[0].Id : null;
+
+        return await EmitirTokensAsync(usuario, localId, disponibles, ct); // guarda contraseña, revocación y token nuevo juntos
     }
 
     private async Task<RefreshToken> ValidarRefreshAsync(string refreshToken, CancellationToken ct)

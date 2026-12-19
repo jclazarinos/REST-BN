@@ -226,4 +226,195 @@ public sealed class UsuariosTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.DeleteAsync(ruta)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await superAdmin.DeleteAsync(ruta)).StatusCode);
     }
+
+    // ---------- CU-57: editar o desactivar personal (RN-08, RN-09, RN-120) ----------
+
+    /// <summary>Inicia sesión como esa persona (contraseña de CrearPersonalAsync) y devuelve su refresh token.</summary>
+    private async Task<string> RefreshTokenDeAsync(string email, string password = ApiFactory.PasswordPersonal) =>
+        (await ApiFactory.LoginAsync(api.CreateClient(), email, password)).RefreshToken;
+
+    private async Task<HttpStatusCode> RefrescarAsync(string refreshToken) =>
+        (await api.CreateClient().PostAsJsonAsync("/api/auth/refresh", new { refreshToken })).StatusCode;
+
+    private async Task<HttpStatusCode> LoginStatusAsync(string email, string password) =>
+        (await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password })).StatusCode;
+
+    [Fact]
+    public async Task Editar_nombre_200()
+    {
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var id = await UsuarioIdAsync(await api.CrearPersonalAsync("Mesero"));
+
+        var resp = await superAdmin.PutAsJsonAsync($"{Ruta}/{id}", new { nombre = "  Rosa Quispe  ", activo = true });
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var detalle = await resp.Content.ReadFromJsonAsync<UsuarioDetalleDto>(Json.Opciones);
+        Assert.Equal("Rosa Quispe", detalle!.Nombre);
+        Assert.True(detalle.Activo);
+    }
+
+    [Fact]
+    public async Task Desactivar_corta_el_refresh_401_y_el_login_401()
+    {
+        // RN-120: el administrador del local desactiva a un mesero de su local que tenía sesión abierta.
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var email = await api.CrearPersonalAsync("Mesero");
+        var refresh = await RefreshTokenDeAsync(email);
+
+        var resp = await adminLocal.PutAsJsonAsync($"{Ruta}/{await UsuarioIdAsync(email)}", new { nombre = "Mesero", activo = false });
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.False((await resp.Content.ReadFromJsonAsync<UsuarioDetalleDto>(Json.Opciones))!.Activo);
+        Assert.Equal(HttpStatusCode.Unauthorized, await RefrescarAsync(refresh));
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(email, ApiFactory.PasswordPersonal));
+    }
+
+    [Fact]
+    public async Task Reactivar_vuelve_a_entrar()
+    {
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var email = await api.CrearPersonalAsync("Mesero");
+        var ruta = $"{Ruta}/{await UsuarioIdAsync(email)}";
+
+        (await superAdmin.PutAsJsonAsync(ruta, new { nombre = "Mesero", activo = false })).EnsureSuccessStatusCode();
+        (await superAdmin.PutAsJsonAsync(ruta, new { nombre = "Mesero", activo = true })).EnsureSuccessStatusCode();
+
+        Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(email, ApiFactory.PasswordPersonal));
+    }
+
+    [Fact]
+    public async Task Desactivarse_a_si_mismo_403()
+    {
+        // RN-09: ni el administrador del local ni el super admin se editan desde la gestión de personal.
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+
+        var propio = await adminLocal.PutAsJsonAsync($"{Ruta}/{await MiIdAsync(adminLocal)}", new { nombre = "Yo", activo = false });
+        var propioSa = await superAdmin.PutAsJsonAsync($"{Ruta}/{await MiIdAsync(superAdmin)}", new { nombre = "Yo", activo = false });
+
+        Assert.Equal(HttpStatusCode.Forbidden, propio.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, propioSa.StatusCode);
+    }
+
+    [Fact]
+    public async Task Editar_personal_de_otro_local_o_super_admin_404()
+    {
+        // RN-08: fuera de su alcance responde 404 (no confirma que exista). El super admin no tiene locales.
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var deOtroLocal = await UsuarioIdAsync(await api.CrearPersonalAsync("Mesero", await api.CrearLocalAsync()));
+        var superAdminId = await MiIdAsync(await api.CrearClienteAutenticadoAsync());
+
+        var otro = await adminLocal.PutAsJsonAsync($"{Ruta}/{deOtroLocal}", new { nombre = "Rosa Quispe", activo = false });
+        var sa = await adminLocal.PutAsJsonAsync($"{Ruta}/{superAdminId}", new { nombre = "Rosa Quispe", activo = false });
+        var inexistente = await adminLocal.PutAsJsonAsync($"{Ruta}/{Guid.NewGuid()}", new { nombre = "Rosa Quispe", activo = true });
+
+        Assert.Equal(HttpStatusCode.NotFound, otro.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, sa.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, inexistente.StatusCode);
+    }
+
+    [Fact]
+    public async Task Editar_sin_permiso_403()
+    {
+        var mesero = await api.CrearClientePersonalAsync("Mesero");
+        var id = await UsuarioIdAsync(await api.CrearPersonalAsync("Cocinero"));
+
+        var resp = await mesero.PutAsJsonAsync($"{Ruta}/{id}", new { nombre = "Rosa Quispe", activo = false });
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_local_no_cambia_el_activo_de_quien_trabaja_en_otro_local_403()
+    {
+        // RN-126: activo vale en todos sus locales; si también trabaja en otro, solo el super admin lo cambia.
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var email = await api.CrearPersonalAsync("Mesero", await api.LocalPrincipalIdAsync(), await api.CrearLocalAsync());
+        var ruta = $"{Ruta}/{await UsuarioIdAsync(email)}";
+
+        var desactivar = await adminLocal.PutAsJsonAsync(ruta, new { nombre = "Mesero", activo = false });
+        var corregirNombre = await adminLocal.PutAsJsonAsync(ruta, new { nombre = "Rosa Quispe", activo = true });
+        var porSuperAdmin = await superAdmin.PutAsJsonAsync(ruta, new { nombre = "Rosa Quispe", activo = false });
+        var reactivar = await adminLocal.PutAsJsonAsync(ruta, new { nombre = "Rosa Quispe", activo = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, desactivar.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, corregirNombre.StatusCode); // el nombre sí lo corrige
+        Assert.Equal(HttpStatusCode.OK, porSuperAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, reactivar.StatusCode); // tampoco deshace lo del super admin
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(email, ApiFactory.PasswordPersonal));
+    }
+
+    [Fact]
+    public async Task Editar_con_datos_invalidos_400()
+    {
+        // Sin "activo" responde 400 en vez de desactivar a la persona sin querer (bool? + [Required]).
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var ruta = $"{Ruta}/{await UsuarioIdAsync(await api.CrearPersonalAsync("Mesero"))}";
+
+        var sinNombre = await superAdmin.PutAsJsonAsync(ruta, new { nombre = "", activo = true });
+        var sinActivo = await superAdmin.PutAsJsonAsync(ruta, new { nombre = "Rosa" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, sinNombre.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, sinActivo.StatusCode);
+    }
+
+    // ---------- CU-59: restablecer contraseña (RN-08, RN-09, RN-120, RN-121) ----------
+
+    [Fact]
+    public async Task Restablecer_204_entra_con_la_nueva_y_su_refresh_anterior_da_401()
+    {
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var email = await api.CrearPersonalAsync("Mesero");
+        var refresh = await RefreshTokenDeAsync(email);
+
+        var resp = await adminLocal.PostAsJsonAsync($"{Ruta}/{await UsuarioIdAsync(email)}/password", new { nueva = "Temporal2026" });
+
+        Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await RefrescarAsync(refresh));
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(email, ApiFactory.PasswordPersonal));
+        Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(email, "Temporal2026"));
+    }
+
+    [Fact]
+    public async Task Restablecer_la_propia_403()
+    {
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+
+        var resp = await adminLocal.PostAsJsonAsync($"{Ruta}/{await MiIdAsync(adminLocal)}/password", new { nueva = "Temporal2026" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Restablecer_personal_de_otro_local_404_y_sin_permiso_403()
+    {
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var mesero = await api.CrearClientePersonalAsync("Mesero");
+        var deOtroLocal = await UsuarioIdAsync(await api.CrearPersonalAsync("Mesero", await api.CrearLocalAsync()));
+        var cocinero = await UsuarioIdAsync(await api.CrearPersonalAsync("Cocinero"));
+
+        var otro = await adminLocal.PostAsJsonAsync($"{Ruta}/{deOtroLocal}/password", new { nueva = "Temporal2026" });
+        var sinPermiso = await mesero.PostAsJsonAsync($"{Ruta}/{cocinero}/password", new { nueva = "Temporal2026" });
+
+        Assert.Equal(HttpStatusCode.NotFound, otro.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, sinPermiso.StatusCode);
+    }
+
+    [Fact]
+    public async Task Password_de_7_caracteres_400_en_los_tres_endpoints()
+    {
+        // RN-121: la misma regla al crear personal, restablecer y cambiar la propia.
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var email = await api.CrearPersonalAsync("Mesero");
+        var mesero = await api.CrearClienteAutenticadoAsync(email, ApiFactory.PasswordPersonal);
+
+        var crear = await superAdmin.PostAsJsonAsync(Ruta, new { nombre = "Ana Torres", email = Email(), password = "1234567" });
+        var restablecer = await superAdmin.PostAsJsonAsync($"{Ruta}/{await UsuarioIdAsync(email)}/password", new { nueva = "1234567" });
+        var cambiar = await mesero.PostAsJsonAsync("/api/auth/cambiar-password", new { actual = ApiFactory.PasswordPersonal, nueva = "1234567" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, crear.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, restablecer.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, cambiar.StatusCode);
+    }
 }
