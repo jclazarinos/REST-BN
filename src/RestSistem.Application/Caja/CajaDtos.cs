@@ -42,11 +42,40 @@ public sealed record TurnoDto(
     decimal? MontoDeclarado,
     decimal? Diferencia,
     string? Observaciones,
-    IReadOnlyList<TotalPorMetodoDto> TotalesPorMetodo)
+    IReadOnlyList<TotalPorMetodoDto> TotalesPorMetodo,
+    IReadOnlyList<AjusteDto> Ajustes,
+    IReadOnlyList<AjusteDto> AjustesPosteriores)
 {
-    public static TurnoDto Desde(TurnoResumenDto t, IReadOnlyList<TotalPorMetodoDto> totales) =>
+    public static TurnoDto Desde(
+        TurnoResumenDto t, IReadOnlyList<TotalPorMetodoDto> totales,
+        IReadOnlyList<AjusteDto> ajustes, IReadOnlyList<AjusteDto> ajustesPosteriores) =>
         new(t.Id, t.CajeroId, t.Cajero, t.MontoInicial, t.AbiertoEn, t.CerradoEn, t.Abierto, t.TotalCobrado,
-            t.EfectivoEsperado, t.MontoDeclarado, t.Diferencia, t.Observaciones, totales);
+            t.EfectivoEsperado, t.MontoDeclarado, t.Diferencia, t.Observaciones, totales, ajustes, ajustesPosteriores);
+}
+
+/// <summary>
+/// CU-64: un ajuste de método. En TurnoDto.Ajustes, los anotados en ese turno (no cambian su esperado ni sus totales,
+/// RN-132); en AjustesPosteriores, los que se hicieron después sobre pagos de ese turno ya cerrado (explican su diferencia).
+/// </summary>
+public sealed record AjusteDto(
+    Guid Id, Guid PagoId, Guid TurnoCajaId, MetodoPago MetodoOrigen, MetodoPago MetodoDestino, decimal Monto,
+    string Motivo, Guid RegistradoPorId, string RegistradoPor, DateTime CreadoEn);
+
+/// <summary>CU-64: pasa un monto del pago (todo o parte) a otro método. Sin turno: el turno abierto de quien ajusta.</summary>
+public sealed record AjustarPagoRequest
+{
+    /// <summary>Turno abierto del local donde se anota; si no se indica, el propio.</summary>
+    public Guid? TurnoCajaId { get; init; }
+
+    /// <summary>El método correcto (destino).</summary>
+    [Required]
+    public required MetodoPago? Metodo { get; init; }
+
+    [Required, Monto, MaximoDecimales(2)]
+    public required decimal? Monto { get; init; }
+
+    [Required, StringLength(AjusteCaja.MotivoMaxLength)]
+    public required string Motivo { get; init; }
 }
 
 /// <summary>CU-31: filtros opcionales (?fecha=2026-12-15&amp;cajeroId=…&amp;abiertos=true). La fecha es la de Lima en que se abrió.</summary>
@@ -82,7 +111,20 @@ public sealed record CerrarTurnoRequest
 
 public sealed record CuentaItemDto(Guid DetalleId, string Producto, int Cantidad);
 
-public sealed record PagoDto(Guid Id, MetodoPago Metodo, decimal Monto, string? Referencia, Guid TurnoCajaId, DateTime CreadoEn);
+/// <summary>
+/// Un pago de la cuenta. Anulado (CU-62): sigue en la lista con cuándo y por qué, pero no suma (RN-125).
+/// Ajustado (CU-64): lleva su ajuste de método; lo cobrado no cambia (RN-131).
+/// </summary>
+public sealed record PagoDto(
+    Guid Id, MetodoPago Metodo, decimal Monto, string? Referencia, Guid TurnoCajaId, DateTime CreadoEn,
+    DateTime? AnuladoEn, string? MotivoAnulacion, AjusteDto? Ajuste);
+
+/// <summary>CU-62: el motivo es obligatorio (RN-125: queda en el rastro del pago).</summary>
+public sealed record AnularPagoRequest
+{
+    [Required, StringLength(Pago.MotivoAnulacionMaxLength)]
+    public required string Motivo { get; init; }
+}
 
 /// <summary>CU-47: un comprobante VIGENTE (Emitido) de la cuenta, para reimprimirlo y no emitir otro igual (RN-45).</summary>
 public sealed record ComprobanteDeCuentaDto(Guid Id, TipoComprobante Tipo, string Numero, EstadoSunat? EstadoSunat);

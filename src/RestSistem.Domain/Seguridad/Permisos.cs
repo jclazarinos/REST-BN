@@ -31,6 +31,7 @@ public static class Permisos
     public const string CajaOperar = "caja.operar";
     public const string CajaVerCierres = "caja.ver_cierres";
     public const string PagosRegistrar = "pagos.registrar";
+    public const string PagosAnular = "pagos.anular";
     public const string CuentasDividir = "cuentas.dividir";
     public const string ComprobantesEmitir = "comprobantes.emitir";
     public const string ComprobantesAnular = "comprobantes.anular";
@@ -64,6 +65,7 @@ public static class Permisos
         new(CajaOperar, "Caja", "Abrir y cerrar su turno de caja"),
         new(CajaVerCierres, "Caja", "Ver los cierres de caja del local"),
         new(PagosRegistrar, "Caja", "Registrar pagos"),
+        new(PagosAnular, "Caja", "Anular o ajustar un pago mal registrado (anular con su turno abierto; ajustar el método si ya cerró)"),
         new(CuentasDividir, "Caja", "Dividir la cuenta de un pedido"),
         new(ComprobantesEmitir, "Comprobantes", "Emitir notas de venta, boletas y facturas"),
         new(ComprobantesAnular, "Comprobantes", "Anular comprobantes emitidos"),

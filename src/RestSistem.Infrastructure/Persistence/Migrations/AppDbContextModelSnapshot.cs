@@ -22,6 +22,76 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.AjusteCaja", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("MetodoDestino")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("metodo_destino");
+
+                    b.Property<string>("MetodoOrigen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("metodo_origen");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("monto");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo");
+
+                    b.Property<Guid>("PagoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pago_id");
+
+                    b.Property<Guid>("RegistradoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registrado_por_id");
+
+                    b.Property<Guid>("TurnoCajaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turno_caja_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ajustes_caja");
+
+                    b.HasIndex("PagoId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ajustes_caja_pago");
+
+                    b.HasIndex("RegistradoPorId")
+                        .HasDatabaseName("ix_ajustes_caja_registrado_por_id");
+
+                    b.HasIndex("TurnoCajaId")
+                        .HasDatabaseName("ix_ajustes_caja_turno_caja_id");
+
+                    b.ToTable("ajustes_caja", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ajustes_caja_metodos", "metodo_origen <> metodo_destino");
+
+                            t.HasCheckConstraint("ck_ajustes_caja_monto", "monto > 0");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Categoria", b =>
                 {
                     b.Property<Guid>("Id")
@@ -861,6 +931,14 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("actualizado_en");
 
+                    b.Property<DateTime?>("AnuladoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anulado_en");
+
+                    b.Property<Guid?>("AnuladoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("anulado_por_id");
+
                     b.Property<DateTime>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
@@ -880,6 +958,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("monto");
 
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo_anulacion");
+
                     b.Property<string>("Referencia")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -892,6 +975,9 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_pagos");
 
+                    b.HasIndex("AnuladoPorId")
+                        .HasDatabaseName("ix_pagos_anulado_por_id");
+
                     b.HasIndex("CuentaId")
                         .HasDatabaseName("ix_pagos_cuenta_id");
 
@@ -900,6 +986,8 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
                     b.ToTable("pagos", null, t =>
                         {
+                            t.HasCheckConstraint("ck_pagos_anulacion", "(anulado_en IS NULL AND anulado_por_id IS NULL AND motivo_anulacion IS NULL) OR (anulado_en IS NOT NULL AND anulado_por_id IS NOT NULL AND motivo_anulacion IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_pagos_monto", "monto > 0");
                         });
                 });
@@ -1782,6 +1870,30 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("usuario_locales", (string)null);
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.AjusteCaja", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Pago", null)
+                        .WithMany()
+                        .HasForeignKey("PagoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ajustes_caja_pagos_pago_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("RegistradoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ajustes_caja_usuarios_registrado_por_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.TurnoCaja", null)
+                        .WithMany("Ajustes")
+                        .HasForeignKey("TurnoCajaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ajustes_caja_turnos_caja_turno_caja_id");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Cliente", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Usuario", null)
@@ -1895,6 +2007,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Pago", b =>
                 {
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("AnuladoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagos_usuarios_anulado_por_id");
+
                     b.HasOne("RestSistem.Domain.Entities.Cuenta", null)
                         .WithMany("Pagos")
                         .HasForeignKey("CuentaId")
@@ -2201,6 +2319,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("RestSistem.Domain.Entities.Rol", b =>
                 {
                     b.Navigation("Permisos");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.TurnoCaja", b =>
+                {
+                    b.Navigation("Ajustes");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Usuario", b =>

@@ -58,7 +58,7 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             ?? throw new NoEncontradoException("Turno de caja abierto del usuario", actual.Id);
 
         var efectivo = await db.Pagos
-            .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo)
+            .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null) // RN-125
             .SumAsync(p => p.Monto, ct);
         turno.Cerrar(request.MontoDeclarado!.Value, turno.MontoInicial + efectivo, reloj.GetUtcNow().UtcDateTime, request.Observaciones);
 
@@ -114,14 +114,28 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             ?? throw new NoEncontradoException("Turno de caja", actual.Id);
 
         var totales = await db.Pagos.AsNoTracking()
-            .Where(p => p.TurnoCajaId == resumen.Id)
+            .Where(p => p.TurnoCajaId == resumen.Id && p.AnuladoEn == null) // RN-125: el anulado no se cobró
             .GroupBy(p => p.Metodo)
             .OrderBy(g => g.Key)
             .Select(g => new TotalPorMetodoDto(g.Key, g.Count(), g.Sum(p => p.Monto)))
             .ToListAsync(ct);
 
-        return TurnoDto.Desde(resumen, totales);
+        // CU-64 y RN-132: los ajustes NO cambian el esperado ni los totales de arriba; se informan aparte.
+        var ajustes = await ProyectarAjustes(db.AjustesCaja.Where(a => a.TurnoCajaId == resumen.Id)).ToListAsync(ct);
+        var posteriores = await ProyectarAjustes(
+                from a in db.AjustesCaja
+                join p in db.Pagos on a.PagoId equals p.Id
+                where p.TurnoCajaId == resumen.Id
+                select a)
+            .ToListAsync(ct);
+
+        return TurnoDto.Desde(resumen, totales, ajustes, posteriores);
     }
+
+    private IQueryable<AjusteDto> ProyectarAjustes(IQueryable<AjusteCaja> ajustes) =>
+        ajustes.AsNoTracking().OrderBy(a => a.CreadoEn).Select(a => new AjusteDto(
+            a.Id, a.PagoId, a.TurnoCajaId, a.MetodoOrigen, a.MetodoDestino, a.Monto, a.Motivo, a.RegistradoPorId,
+            db.Usuarios.Where(u => u.Id == a.RegistradoPorId).Select(u => u.Nombre).First(), a.CreadoEn));
 
     /// <summary>RN-44: abierto, el esperado se calcula ahora; cerrado, es el snapshot que se guardó al cerrar.</summary>
     private IQueryable<TurnoResumenDto> Resumir(IQueryable<TurnoCaja> turnos) =>
@@ -133,10 +147,10 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             t.CreadoEn,
             t.CerradoEn,
             t.CerradoEn == null,
-            db.Pagos.Where(p => p.TurnoCajaId == t.Id).Sum(p => p.Monto),
+            db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.AnuladoEn == null).Sum(p => p.Monto),
             t.CerradoEn != null
                 ? t.MontoEsperado ?? 0
-                : t.MontoInicial + db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.Metodo == MetodoPago.Efectivo).Sum(p => p.Monto),
+                : t.MontoInicial + db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null).Sum(p => p.Monto),
             t.MontoDeclarado,
             t.Diferencia,
             t.Observaciones));

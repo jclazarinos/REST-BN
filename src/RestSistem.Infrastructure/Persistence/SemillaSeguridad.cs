@@ -26,7 +26,7 @@ internal static class SemillaSeguridad
             P.UsuariosGestionar, P.CartaDisponibilidad, P.MesasGestionar,
             P.PedidosCrear, P.PedidosVerTodos, P.PedidosCancelar, P.PedidosAplicarDescuento,
             P.CocinaVer, P.CocinaActualizar, P.DeliveryGestionar,
-            P.CajaOperar, P.CajaVerCierres, P.PagosRegistrar, P.CuentasDividir,
+            P.CajaOperar, P.CajaVerCierres, P.PagosRegistrar, P.PagosAnular, P.CuentasDividir,
             P.ComprobantesEmitir, P.ComprobantesAnular, P.ReportesVer, P.ClientesGestionar,
             P.PromocionesAplicar, P.ReservasGestionar,
         ]),

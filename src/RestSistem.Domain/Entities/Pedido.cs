@@ -130,7 +130,14 @@ public class Pedido : Entidad
     /// <summary>Cómo se cobra (Caja). Vacío hasta que se divide o se registra el primer pago (RN-39).</summary>
     public IReadOnlyCollection<Cuenta> Cuentas => _cuentas;
 
-    public bool TienePagos => _cuentas.Any(c => c.Pagos.Count > 0);
+    /// <summary>RN-84 y RN-125: hay dinero cobrado de verdad. Un pago anulado no cuenta.</summary>
+    public bool TienePagos => _cuentas.Any(c => c.TienePagosVigentes);
+
+    /// <summary>
+    /// RN-37 y RN-125: algún pago registrado, aunque esté anulado. Mientras exista, sus cuentas no se borran (rehacer la
+    /// división o cancelar las borraría, y con ellas el rastro del pago; la FK pagos → cuentas es Restrict).
+    /// </summary>
+    public bool TienePagosRegistrados => _cuentas.Any(c => c.Pagos.Count > 0);
 
     /// <summary>Ocupa la mesa: Abierto o PorCobrar (RN-25, RN-64).</summary>
     public bool EstaActivo => Estado is EstadoPedido.Abierto or EstadoPedido.PorCobrar;
@@ -255,7 +262,12 @@ public class Pedido : Entidad
             detalle.Cancelar(motivo);
         }
 
-        _cuentas.Clear(); // sin pagos (RN-84): una división de un pedido cancelado no significa nada
+        // Sin pagos (RN-84), una división de un pedido cancelado no significa nada. Pero si hubo pagos (todos anulados,
+        // RN-125), las cuentas se quedan: borrarlas borraría el rastro de esos pagos.
+        if (!TienePagosRegistrados)
+        {
+            _cuentas.Clear();
+        }
         Estado = EstadoPedido.Cancelado;
         MotivoCancelacion = motivo.Trim();
         CerradoEn = ahora;
@@ -462,6 +474,49 @@ public class Pedido : Entidad
         return pago;
     }
 
+    /// <summary>
+    /// CU-62. RN-124: se anula solo con el turno del pago abierto (un turno cerrado ya cuadró, RN-44), si la cuenta no
+    /// tiene un comprobante vigente (primero se anula el comprobante, RN-48) y si no se anuló antes. El turno y los
+    /// comprobantes son otros agregados: el servicio los consulta y pasa lo que encontró.
+    /// RN-125: el pago queda con su rastro y deja de contar; si el pedido estaba Pagado, vuelve a PorCobrar y ocupa de
+    /// nuevo su mesa (si otro pedido ya la ocupa, el índice ux_pedidos_mesa_activa lo impide: RN-64).
+    /// </summary>
+    public Pago AnularPago(
+        Guid pagoId, Guid usuarioId, string motivo, bool turnoDelPagoAbierto, bool cuentaConComprobanteVigente, DateTime ahora)
+    {
+        var cuenta = _cuentas.SingleOrDefault(c => c.Pagos.Any(p => p.Id == pagoId))
+            ?? throw new ReglaDominioException("El pedido no tiene ese pago.");
+        var pago = cuenta.Pagos.Single(p => p.Id == pagoId);
+
+        // El orden importa para el mensaje: "ya anulado" explica mejor que "turno cerrado" un segundo intento.
+        if (pago.EstaAnulado)
+        {
+            throw new ReglaDominioException("El pago ya está anulado.");
+        }
+
+        if (!turnoDelPagoAbierto)
+        {
+            throw new ReglaDominioException(
+                "El turno de caja de ese pago ya se cerró y cuadró: el pago no se puede anular.");
+        }
+
+        if (cuentaConComprobanteVigente)
+        {
+            throw new ReglaDominioException(
+                $"La cuenta {cuenta.Numero} tiene un comprobante vigente: anúlalo primero para anular el pago.");
+        }
+
+        cuenta.AnularPago(pago, usuarioId, motivo, ahora);
+
+        if (Estado == EstadoPedido.Pagado && cuenta.Estado == EstadoCuenta.Pendiente)
+        {
+            Estado = EstadoPedido.PorCobrar;
+            CerradoEn = null;
+        }
+
+        return pago;
+    }
+
     public const int MaximoCuentas = 20;
 
     /// <summary>RN-37: se divide (o se deshace) solo un pedido PorCobrar y sin pagos. Empieza de cero.</summary>
@@ -475,6 +530,13 @@ public class Pedido : Entidad
         if (TienePagos)
         {
             throw new ReglaDominioException("El pedido ya tiene pagos: su división no se puede cambiar.");
+        }
+
+        // RN-125: rehacer la división borra las cuentas, y con ellas el rastro de un pago anulado.
+        if (TienePagosRegistrados)
+        {
+            throw new ReglaDominioException(
+                "El pedido tiene pagos anulados: su división ya no se puede cambiar (se perdería el rastro de esos pagos).");
         }
 
         _cuentas.Clear();

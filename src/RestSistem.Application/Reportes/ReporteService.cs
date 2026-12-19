@@ -54,11 +54,39 @@ internal sealed class ReporteService(IAppDbContext db, IUsuarioActual actual, Ti
         var porMetodo = await (
                 from pago in db.Pagos
                 join cuenta in db.Cuentas on pago.CuentaId equals cuenta.Id
-                where cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
+                where pago.AnuladoEn == null // RN-125: un pago anulado no es venta
+                    && cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
                     && cuenta.Pedido.Fecha >= desde && cuenta.Pedido.Fecha <= hasta
                 group pago by pago.Metodo into g
                 select new VentaPorMetodoDto(g.Key, g.Count(), g.Sum(p => p.Monto)))
             .ToListAsync(ct);
+
+        // CU-64 y RN-132: los ajustes de esos mismos pagos corrigen el método (origen −monto, destino +monto). Lo cobrado
+        // no cambia, así que el total sigue cuadrando (RN-98). Pagos = cuántos se registraron con ese método.
+        var ajustes = await (
+                from ajuste in db.AjustesCaja
+                join pago in db.Pagos on ajuste.PagoId equals pago.Id
+                join cuenta in db.Cuentas on pago.CuentaId equals cuenta.Id
+                where pago.AnuladoEn == null
+                    && cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
+                    && cuenta.Pedido.Fecha >= desde && cuenta.Pedido.Fecha <= hasta
+                select new { ajuste.MetodoOrigen, ajuste.MetodoDestino, ajuste.Monto })
+            .ToListAsync(ct);
+        if (ajustes.Count > 0)
+        {
+            var totales = porMetodo.ToDictionary(m => m.Metodo, m => (m.Pagos, m.Total));
+            foreach (var a in ajustes)
+            {
+                var origen = totales.GetValueOrDefault(a.MetodoOrigen);
+                totales[a.MetodoOrigen] = (origen.Pagos, origen.Total - a.Monto);
+                var destino = totales.GetValueOrDefault(a.MetodoDestino);
+                totales[a.MetodoDestino] = (destino.Pagos, destino.Total + a.Monto);
+            }
+
+            // Un método cuyo dinero se movió entero a otro queda en 0: no se muestra.
+            porMetodo = totales.Where(t => t.Value.Total != 0)
+                .Select(t => new VentaPorMetodoDto(t.Key, t.Value.Pagos, t.Value.Total)).ToList();
+        }
 
         var cancelados = await db.Pedidos.CountAsync(p => p.LocalId == localId && p.Estado == EstadoPedido.Cancelado
             && p.Fecha >= desde && p.Fecha <= hasta, ct);

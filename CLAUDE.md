@@ -108,7 +108,10 @@ Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligat
 Hechos: Acceso (locales, roles, permisos, personal), Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy),
 Salón y pedidos (mesas, tomar pedido, platos, ver, pedir cuenta, cancelar, descuento, concurrencia), Cocina (cola, pase, avanzar y entregar platos)
 Delivery (`/api/delivery`: registrar, panel, corregir, despachar, entregado o fallido) y Caja (`/api/caja/turnos`: abrir, mi turno, cerrar
-con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas) y Comprobantes
+con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas; `/pagos/{pagoId}/anular`
+con `pagos.anular`: solo con el turno del pago abierto y sin comprobante vigente; el pago anulado no se borra y deja de contar, RN-124 y RN-125;
+`/pagos/{pagoId}/ajuste` con `pagos.anular`: si el turno del pago ya cerró, mueve el monto a otro método en un turno abierto del local,
+uno por pago; no toca ese cierre ni el esperado del turno abierto, solo los reportes por método, RN-129 a RN-132) y Comprobantes
 (series por local, emitir nota de venta/boleta/factura con correlativo sin huecos, SUNAT detrás de `IFacturacionElectronica` con `FacturacionFalsa`, anular, reenviar;
 empresa emisora única en `/api/empresa` con `locales.gestionar`, copiada en cada comprobante al emitir, RN-127; cada cuenta lista sus comprobantes vigentes)
 DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
