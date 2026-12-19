@@ -244,6 +244,122 @@ public sealed class MesasTests(ApiFactory api)
         Assert.Equal("La mesa ya tiene un pedido abierto.", ex.Message);
     }
 
+    // ---------- RN-119: resumen del pedido activo en el plano ----------
+
+    /// <summary>Personal de ese local con su id (para ser el mesero de un pedido creado en la BD).</summary>
+    private async Task<(HttpClient Cliente, Guid Id)> PersonalConIdAsync(string rol, Guid localId)
+    {
+        var email = await api.CrearPersonalAsync(rol, localId);
+        var cliente = await api.CrearClienteAutenticadoAsync(email, ApiFactory.PasswordPersonal);
+        var id = await api.ConDbAsync(db => db.Usuarios.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+        return (cliente, id);
+    }
+
+    /// <summary>Abre en la BD un pedido de salón en esa mesa, con un plato de 2 × S/ 12.50 en cocina (Pendiente).</summary>
+    private Task<Guid> AbrirPedidoAsync(Guid localId, Guid mesaId, Guid meseroId, int numero, bool pedirCuenta = false) =>
+        api.ConDbAsync(async db =>
+        {
+            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), numero, TipoPedido.Salon, mesaId, meseroId, null);
+            pedido.AgregarDetalle(await ProductoCualquieraAsync(db), 2, 12.50m, null, true, DateTime.UtcNow);
+            if (pedirCuenta)
+            {
+                pedido.PedirCuenta();
+            }
+
+            db.Pedidos.Add(pedido);
+            await db.SaveChangesAsync();
+            return pedido.Id;
+        });
+
+    [Fact]
+    public async Task Listar_mesas_trae_el_resumen_del_pedido_propio()
+    {
+        var localId = await api.CrearLocalAsync();
+        var libre = await CrearMesaAsync(await AdminDeAsync(localId), 1);
+        var mesa = await CrearMesaAsync(await AdminDeAsync(localId), 2);
+        var (mesero, meseroId) = await PersonalConIdAsync("Mesero", localId);
+        var pedidoId = await AbrirPedidoAsync(localId, mesa.Id, meseroId, numero: 7);
+
+        var salon = (await ListarAsync(mesero)).ToDictionary(m => m.Id);
+
+        Assert.Null(salon[libre.Id].PedidoActivo);
+        Assert.Equal(new PedidoActivoMesaDto(pedidoId, 7, EstadoPedido.Abierto, meseroId, "Mesero", 25.00m, 0),
+            salon[mesa.Id].PedidoActivo);
+
+        // GET /api/mesas/{id} trae el mismo resumen que el listado.
+        var una = await mesero.GetFromJsonAsync<MesaDto>($"{Ruta}/{mesa.Id}", Json.Opciones);
+        Assert.Equal(salon[mesa.Id].PedidoActivo, una!.PedidoActivo);
+    }
+
+    [Fact]
+    public async Task Mesero_sin_ver_todos_no_ve_el_resumen_de_una_mesa_ajena()
+    {
+        var localId = await api.CrearLocalAsync();
+        var mesa = await CrearMesaAsync(await AdminDeAsync(localId), 1);
+        var (_, duenioId) = await PersonalConIdAsync("Mesero", localId);
+        var (otro, _) = await PersonalConIdAsync("Mesero", localId);
+        var pedidoId = await AbrirPedidoAsync(localId, mesa.Id, duenioId, numero: 1);
+
+        var ajena = (await ListarAsync(otro)).Single(m => m.Id == mesa.Id);
+
+        // RN-32: sabe que está ocupada (como hasta ahora), pero no ve el pedido de otro mesero.
+        Assert.True(ajena.Ocupada);
+        Assert.Equal(pedidoId, ajena.PedidoActivoId);
+        Assert.Null(ajena.PedidoActivo);
+    }
+
+    [Fact]
+    public async Task Con_ver_todos_ve_el_resumen_de_todas_las_mesas()
+    {
+        var localId = await api.CrearLocalAsync();
+        var admin = await AdminDeAsync(localId); // Administrador de local: tiene pedidos.ver_todos
+        var abierta = await CrearMesaAsync(admin, 1);
+        var cobrando = await CrearMesaAsync(admin, 2);
+        var (_, meseroId) = await PersonalConIdAsync("Mesero", localId);
+        await AbrirPedidoAsync(localId, abierta.Id, meseroId, numero: 1);
+        await AbrirPedidoAsync(localId, cobrando.Id, meseroId, numero: 2, pedirCuenta: true);
+
+        var salon = (await ListarAsync(admin)).ToDictionary(m => m.Id);
+
+        Assert.Equal(EstadoPedido.Abierto, salon[abierta.Id].PedidoActivo?.Estado);
+        Assert.Equal(EstadoPedido.PorCobrar, salon[cobrando.Id].PedidoActivo?.Estado);
+        Assert.Equal(meseroId, salon[cobrando.Id].PedidoActivo?.MeseroId);
+    }
+
+    [Fact]
+    public async Task Platos_listos_cuenta_solo_los_Listo_y_el_total_excluye_cancelados()
+    {
+        var localId = await api.CrearLocalAsync();
+        var mesa = await CrearMesaAsync(await AdminDeAsync(localId), 1);
+        var (mesero, meseroId) = await PersonalConIdAsync("Mesero", localId);
+
+        await api.ConDbAsync(async db =>
+        {
+            var producto = await ProductoCualquieraAsync(db);
+            var ahora = DateTime.UtcNow;
+            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesa.Id, meseroId, null);
+            pedido.AgregarDetalle(producto, 1, 4m, null, false, ahora);                // nace Listo (RN-66)
+            var enCocina = pedido.AgregarDetalle(producto, 1, 6m, null, true, ahora);  // pasa a Listo en cocina
+            pedido.AgregarDetalle(producto, 2, 10m, null, true, ahora);               // sigue Pendiente
+            var entregado = pedido.AgregarDetalle(producto, 1, 3m, null, false, ahora);
+            var cancelado = pedido.AgregarDetalle(producto, 1, 100m, null, true, ahora);
+
+            pedido.CambiarEstadoPlato(enCocina.Id, EstadoCocina.EnPreparacion, ahora);
+            pedido.CambiarEstadoPlato(enCocina.Id, EstadoCocina.Listo, ahora);
+            pedido.EntregarPlato(entregado.Id, ahora);
+            pedido.CancelarDetalle(cancelado.Id, null);
+            pedido.AplicarDescuento(3m);
+
+            db.Pedidos.Add(pedido);
+            return await db.SaveChangesAsync();
+        });
+
+        var resumen = (await ListarAsync(mesero)).Single(m => m.Id == mesa.Id).PedidoActivo!;
+
+        Assert.Equal(2, resumen.PlatosListos);   // el que nació Listo y el que cocina terminó; no el entregado
+        Assert.Equal(30m, resumen.Total);        // 4 + 6 + 20 + 3 (sin el cancelado de 100) − 3 de descuento (RN-31)
+    }
+
     /// <summary>Un producto cualquiera (la FK lo exige); si la BD compartida aún no tiene ninguno, lo crea.</summary>
     private static async Task<Guid> ProductoCualquieraAsync(Infrastructure.Persistence.AppDbContext db)
     {

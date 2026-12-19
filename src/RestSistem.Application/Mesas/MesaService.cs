@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Domain.Entities;
+using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Application.Mesas;
 
@@ -80,11 +81,31 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMe
     /// <summary>
     /// RN-25: ocupada = tiene un pedido Abierto o PorCobrar. Se calcula en la misma consulta (una subconsulta por fila
     /// que PostgreSQL resuelve con el índice parcial ux_pedidos_mesa_activa), no guardando un flag que podría desincronizarse.
+    /// RN-119: el resumen de ese pedido sale en la MISMA consulta (sin N+1), pero solo si quien consulta puede verlo,
+    /// con la misma regla que PedidoConsultas.Visibles (RN-32): con pedidos.ver_todos, todos; si no, solo los propios.
+    /// No se usa Visibles aquí porque el salón lo ve todo el personal del local, y Visibles exige pedidos.crear.
     /// </summary>
-    private IQueryable<MesaDto> Proyectar(IQueryable<Mesa> mesas) =>
-        mesas.Select(m => new MesaDto(m.Id, m.Numero, m.Capacidad, m.Zona, m.Activa,
+    private IQueryable<MesaDto> Proyectar(IQueryable<Mesa> mesas)
+    {
+        var verTodos = actual.TienePermiso(Permisos.PedidosVerTodos);
+        var yo = actual.Id;
+
+        return mesas.Select(m => new MesaDto(m.Id, m.Numero, m.Capacidad, m.Zona, m.Activa,
             db.Pedidos
                 .Where(p => p.MesaId == m.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar))
                 .Select(p => (Guid?)p.Id)
+                .FirstOrDefault(),
+            db.Pedidos
+                .Where(p => p.MesaId == m.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar))
+                .Where(p => verTodos || p.MeseroId == yo)
+                .Select(p => new PedidoActivoMesaDto(
+                    p.Id,
+                    p.Numero,
+                    p.Estado,
+                    p.MeseroId,
+                    p.Mesero.Nombre,
+                    p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
+                    p.Detalles.Count(d => d.EstadoCocina == EstadoCocina.Listo)))
                 .FirstOrDefault()));
+    }
 }
