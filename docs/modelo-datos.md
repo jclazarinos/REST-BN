@@ -276,13 +276,22 @@ monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferenci
 | metodo | varchar(20) | `Efectivo` / `Tarjeta` / `Yape` / `Plin` / `Transferencia` |
 | monto | numeric(10,2) | > 0 |
 | referencia | varchar(100) NULL | número de operación |
+| anulado_en | timestamptz NULL | 🆕 MVP (CU-62): cuándo se anuló |
+| anulado_por_id | uuid FK→usuarios NULL | 🆕 MVP: quién lo anuló. Restrict |
+| motivo_anulacion | varchar(200) NULL | 🆕 MVP: por qué. CHECK `ck_pagos_anulacion`: las tres anulado_* van juntas |
+
+🆕 MVP (2026-12-19, migración `AgregarAnulacionDePagos`), anular un pago (CU-62, RN-124, RN-125):
+- `POST /api/pedidos/{id}/pagos/{pagoId}/anular {motivo}` con el permiso `pagos.anular` (rol base Administrador de local).
+- **Cuándo (RN-124, 422):** solo con el turno DEL PAGO abierto (un turno cerrado ya cuadró), si su cuenta no tiene un comprobante `Emitido` (primero se anula el comprobante) y si no se anuló antes.
+- **Qué pasa (RN-125):** el pago **no se borra**; deja de contar en lo pagado y el saldo de su cuenta (vuelve a `Pendiente`), en el estado `Pagado` del pedido (vuelve a `PorCobrar` y ocupa su mesa: si otro pedido ya la ocupa → 409, RN-64), en "con pagos no se cancela", en el esperado y los totales por método del turno, y en los reportes. Toca el turno del pago (RN-86): anular y cerrar a la vez → 409.
+- **Rastro:** con un pago anulado, la división del pedido ya no cambia (422) y cancelar el pedido no borra sus cuentas: borrarlas borraría el pago anulado (FK Restrict).
 
 🆕 v3.5 (2026-12-15, migración `AgregarCaja`), reglas de turnos, cuentas y pagos:
 - **Agregados:** `cuentas`, `cuenta_items` y `pagos` son parte del agregado `Pedido` (cambian solo a través de él; RN-73 los protege: dos cobros a la misma cuenta a la vez → 409). `turnos_caja` es otro agregado con su propio `xmin` (RN-86): un pago nuevo toca su turno, así cerrar el turno mientras se guarda un cobro → 409 y el cuadre nunca omite un pago.
 - **Turnos:** `observaciones` varchar(300); CHECK `monto_inicial >= 0`; único parcial `ux_turnos_caja_cajero_abierto` (cajero_id) WHERE cerrado_en IS NULL (409); índice (local_id, creado_en). Al cerrar: esperado = monto_inicial + Σ pagos en **Efectivo** del turno; diferencia = declarado − esperado (snapshot).
 - **Cobrar:** solo un pedido `PorCobrar` (422). El pago va al turno abierto de quien cobra, en el local de la sesión (sin turno → 422). No supera el saldo de la cuenta (422); el vuelto no se guarda. Sin dividir, el primer pago crea la cuenta Unica. Con todas las cuentas `Pagada`, el pedido pasa a `Pagado` (cerrado_en) y la mesa queda libre.
 - **Dividir:** `PartesIguales` redondea a céntimos y el residuo va a la última cuenta; `PorItems` reparte cada plato no cancelado completo y prorratea el descuento. Mientras haya cuentas, el total queda congelado (no hay descuento ni se quitan platos: 422; se deshace con `DELETE …/division` si no hay pagos). Una cuenta de monto 0 nace `Pagada`.
-- **Con pagos, el pedido no se cancela** (422) y los pagos no se anulan en esta fase.
+- **Con pagos (vigentes), el pedido no se cancela** (422). Un pago se anula con CU-62 (ver arriba).
 - CHECKs: `cuentas.monto >= 0`, `cuenta_items.cantidad > 0`, `pagos.monto > 0`. `cuenta_items.pedido_detalle_id` Restrict; `pagos.cuenta_id` y `pagos.turno_caja_id` Restrict.
 
 ### 🆕 `empresa`: la empresa que emite (v4.2, una sola fila)

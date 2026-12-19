@@ -77,11 +77,22 @@ internal sealed class PagoConfiguration : IEntityTypeConfiguration<Pago>
 {
     public void Configure(EntityTypeBuilder<Pago> builder)
     {
-        builder.ToTable("pagos", t => t.HasCheckConstraint("ck_pagos_monto", "monto > 0"));
+        builder.ToTable("pagos", t =>
+        {
+            t.HasCheckConstraint("ck_pagos_monto", "monto > 0");
+            // RN-125: la anulación es un solo hecho (cuándo, quién y por qué): o están las tres o ninguna.
+            t.HasCheckConstraint("ck_pagos_anulacion",
+                "(anulado_en IS NULL AND anulado_por_id IS NULL AND motivo_anulacion IS NULL) OR " +
+                "(anulado_en IS NOT NULL AND anulado_por_id IS NOT NULL AND motivo_anulacion IS NOT NULL)");
+        });
 
         builder.Property(p => p.Metodo).HasConversion<string>().HasMaxLength(20);
         builder.Property(p => p.Monto).HasPrecision(10, 2);
         builder.Property(p => p.Referencia).HasMaxLength(Pago.ReferenciaMaxLength);
+        builder.Property(p => p.MotivoAnulacion).HasMaxLength(Pago.MotivoAnulacionMaxLength);
+
+        // Quién anuló: Restrict, el rastro no desaparece si se intenta borrar al usuario (los usuarios se desactivan).
+        builder.HasOne<Usuario>().WithMany().HasForeignKey(p => p.AnuladoPorId).OnDelete(DeleteBehavior.Restrict);
 
         // Sin navegación: el turno es otro agregado; se referencia solo por id. EF crea el índice de turno_caja_id
         // (lo usan el esperado del cierre y los totales por método).

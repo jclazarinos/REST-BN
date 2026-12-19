@@ -66,4 +66,20 @@ public sealed class CobrosController(ICobroService cobros) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<CuentasDelPedidoDto> RegistrarPago(Guid pedidoId, RegistrarPagoRequest request, CancellationToken ct) =>
         await cobros.RegistrarPagoAsync(pedidoId, request, ct);
+
+    /// <summary>
+    /// CU-62: anula un pago mal registrado (no se borra: queda con quién, cuándo y por qué, y deja de contar). Solo con el
+    /// turno del pago abierto, sin comprobante vigente en su cuenta y si no se anuló antes: si no, 422. Si el pedido estaba
+    /// Pagado vuelve a PorCobrar; si su mesa ya tiene otro pedido activo: 409. Sin motivo: 400. Pedido o pago ajeno: 404.
+    /// </summary>
+    [HttpPost("pagos/{pagoId:guid}/anular")]
+    [Authorize(Policy = Permisos.PagosAnular)]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-64 mesa ocupada; RN-73/RN-86 a la vez
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CuentasDelPedidoDto> AnularPago(Guid pedidoId, Guid pagoId, AnularPagoRequest request, CancellationToken ct) =>
+        await cobros.AnularPagoAsync(pedidoId, pagoId, request, ct);
 }

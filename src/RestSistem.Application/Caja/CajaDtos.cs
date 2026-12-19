@@ -82,7 +82,17 @@ public sealed record CerrarTurnoRequest
 
 public sealed record CuentaItemDto(Guid DetalleId, string Producto, int Cantidad);
 
-public sealed record PagoDto(Guid Id, MetodoPago Metodo, decimal Monto, string? Referencia, Guid TurnoCajaId, DateTime CreadoEn);
+/// <summary>Un pago de la cuenta. Anulado (CU-62): sigue en la lista con cuándo y por qué, pero no suma (RN-125).</summary>
+public sealed record PagoDto(
+    Guid Id, MetodoPago Metodo, decimal Monto, string? Referencia, Guid TurnoCajaId, DateTime CreadoEn,
+    DateTime? AnuladoEn, string? MotivoAnulacion);
+
+/// <summary>CU-62: el motivo es obligatorio (RN-125: queda en el rastro del pago).</summary>
+public sealed record AnularPagoRequest
+{
+    [Required, StringLength(Pago.MotivoAnulacionMaxLength)]
+    public required string Motivo { get; init; }
+}
 
 /// <summary>CU-47: un comprobante VIGENTE (Emitido) de la cuenta, para reimprimirlo y no emitir otro igual (RN-45).</summary>
 public sealed record ComprobanteDeCuentaDto(Guid Id, TipoComprobante Tipo, string Numero, EstadoSunat? EstadoSunat);

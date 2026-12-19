@@ -58,11 +58,16 @@ public class Cuenta : Entidad
 
     public IReadOnlyCollection<CuentaItem> Items => _items;
 
+    /// <summary>Todos los pagos, también los anulados (RN-125: se conservan como rastro).</summary>
     public IReadOnlyCollection<Pago> Pagos => _pagos;
 
-    public decimal Pagado() => _pagos.Sum(p => p.Monto);
+    /// <summary>RN-125: lo pagado cuenta solo los pagos vigentes.</summary>
+    public decimal Pagado() => _pagos.Where(p => !p.EstaAnulado).Sum(p => p.Monto);
 
     public decimal Saldo() => Monto - Pagado();
+
+    /// <summary>RN-84 y RN-125: hay dinero cobrado de verdad (un pago anulado no cuenta).</summary>
+    public bool TienePagosVigentes => _pagos.Any(p => !p.EstaAnulado);
 
     /// <summary>RN-82: nunca más que el saldo. RN-83: saldada, pasa a Pagada.</summary>
     internal Pago RegistrarPago(MetodoPago metodo, decimal monto, string? referencia, Guid turnoCajaId)
@@ -92,6 +97,17 @@ public class Cuenta : Entidad
         }
 
         return pago;
+    }
+
+    /// <summary>RN-125: el pago se anula (no se borra) y la cuenta recupera su saldo: deja de estar Pagada.</summary>
+    internal void AnularPago(Pago pago, Guid usuarioId, string motivo, DateTime ahora)
+    {
+        pago.Anular(usuarioId, motivo, ahora);
+
+        if (Saldo() > 0)
+        {
+            Estado = EstadoCuenta.Pendiente;
+        }
     }
 
     private static string Soles(decimal monto) => monto.ToString("0.00", CultureInfo.InvariantCulture);
@@ -132,11 +148,12 @@ public class CuentaItem : IAuditable
 
 /// <summary>
 /// Un cobro a una cuenta, con un método. Parte del agregado Pedido (dentro de su cuenta); al turno lo referencia solo
-/// por id (RN-43). Inmutable: en esta fase un pago no se anula.
+/// por id (RN-43). Su monto y método no cambian; solo se puede anular (CU-62), y anulado no se borra (RN-125).
 /// </summary>
 public class Pago : Entidad
 {
     public const int ReferenciaMaxLength = 100;
+    public const int MotivoAnulacionMaxLength = 200;
 
     /// <summary>Para EF.</summary>
     private Pago()
@@ -161,4 +178,37 @@ public class Pago : Entidad
 
     /// <summary>Número de operación (Yape, tarjeta, transferencia).</summary>
     public string? Referencia { get; private set; }
+
+    /// <summary>RN-125: cuándo, quién y por qué se anuló. Los tres van juntos (CHECK ck_pagos_anulacion).</summary>
+    public DateTime? AnuladoEn { get; private set; }
+
+    public Guid? AnuladoPorId { get; private set; }
+
+    public string? MotivoAnulacion { get; private set; }
+
+    public bool EstaAnulado => AnuladoEn is not null;
+
+    /// <summary>RN-124: un pago anulado no se anula otra vez. RN-125: deja el rastro completo.</summary>
+    internal void Anular(Guid usuarioId, string motivo, DateTime ahora)
+    {
+        if (EstaAnulado)
+        {
+            throw new ReglaDominioException("El pago ya está anulado.");
+        }
+
+        var texto = motivo?.Trim();
+        if (string.IsNullOrEmpty(texto))
+        {
+            throw new ReglaDominioException("Indica el motivo de la anulación.");
+        }
+
+        if (texto.Length > MotivoAnulacionMaxLength)
+        {
+            throw new ReglaDominioException($"El motivo admite hasta {MotivoAnulacionMaxLength} caracteres.");
+        }
+
+        AnuladoEn = ahora;
+        AnuladoPorId = usuarioId;
+        MotivoAnulacion = texto;
+    }
 }

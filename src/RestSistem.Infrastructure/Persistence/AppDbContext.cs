@@ -190,13 +190,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     }
 
     /// <summary>
-    /// RN-86: un pago nuevo también cuenta como cambio de su turno, así el UPDATE del turno lleva "AND xmin = @leido".
-    /// Si el cajero cerró el turno mientras tanto, este guardado afecta 0 filas → 409, y el pago no entra a un turno cerrado.
-    /// El turno debe estar cargado: es la prueba de que el servicio comprobó que estaba abierto.
+    /// RN-86: un pago nuevo (o anulado, CU-62) también cuenta como cambio de su turno, así el UPDATE del turno lleva
+    /// "AND xmin = @leido". Si el cajero cerró el turno mientras tanto, este guardado afecta 0 filas → 409: ni entra un
+    /// pago a un turno cerrado, ni se anula uno que ya cuadró. El turno debe estar cargado: es la prueba de que el
+    /// servicio comprobó que estaba abierto.
     /// </summary>
     private void TocarTurnosConPagosNuevos()
     {
-        var turnoIds = ChangeTracker.Entries<Pago>().Where(e => e.State == EntityState.Added)
+        var turnoIds = ChangeTracker.Entries<Pago>().Where(e => e.State is EntityState.Added or EntityState.Modified)
             .Select(e => e.Entity.TurnoCajaId).ToHashSet();
         if (turnoIds.Count == 0)
         {
@@ -208,7 +209,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         {
             if (!turnos.TryGetValue(turnoId, out var turno))
             {
-                throw new InvalidOperationException("Un pago se registra con su turno de caja cargado (RN-86).");
+                throw new InvalidOperationException("Un pago se registra o se anula con su turno de caja cargado (RN-86).");
             }
 
             if (turno.State == EntityState.Unchanged)

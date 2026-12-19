@@ -54,7 +54,8 @@ internal sealed class ReporteService(IAppDbContext db, IUsuarioActual actual, Ti
         var porMetodo = await (
                 from pago in db.Pagos
                 join cuenta in db.Cuentas on pago.CuentaId equals cuenta.Id
-                where cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
+                where pago.AnuladoEn == null // RN-125: un pago anulado no es venta
+                    && cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
                     && cuenta.Pedido.Fecha >= desde && cuenta.Pedido.Fecha <= hasta
                 group pago by pago.Metodo into g
                 select new VentaPorMetodoDto(g.Key, g.Count(), g.Sum(p => p.Monto)))

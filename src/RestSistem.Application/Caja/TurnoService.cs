@@ -58,7 +58,7 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             ?? throw new NoEncontradoException("Turno de caja abierto del usuario", actual.Id);
 
         var efectivo = await db.Pagos
-            .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo)
+            .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null) // RN-125
             .SumAsync(p => p.Monto, ct);
         turno.Cerrar(request.MontoDeclarado!.Value, turno.MontoInicial + efectivo, reloj.GetUtcNow().UtcDateTime, request.Observaciones);
 
@@ -114,7 +114,7 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             ?? throw new NoEncontradoException("Turno de caja", actual.Id);
 
         var totales = await db.Pagos.AsNoTracking()
-            .Where(p => p.TurnoCajaId == resumen.Id)
+            .Where(p => p.TurnoCajaId == resumen.Id && p.AnuladoEn == null) // RN-125: el anulado no se cobró
             .GroupBy(p => p.Metodo)
             .OrderBy(g => g.Key)
             .Select(g => new TotalPorMetodoDto(g.Key, g.Count(), g.Sum(p => p.Monto)))
@@ -133,10 +133,10 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
             t.CreadoEn,
             t.CerradoEn,
             t.CerradoEn == null,
-            db.Pagos.Where(p => p.TurnoCajaId == t.Id).Sum(p => p.Monto),
+            db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.AnuladoEn == null).Sum(p => p.Monto),
             t.CerradoEn != null
                 ? t.MontoEsperado ?? 0
-                : t.MontoInicial + db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.Metodo == MetodoPago.Efectivo).Sum(p => p.Monto),
+                : t.MontoInicial + db.Pagos.Where(p => p.TurnoCajaId == t.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null).Sum(p => p.Monto),
             t.MontoDeclarado,
             t.Diferencia,
             t.Observaciones));

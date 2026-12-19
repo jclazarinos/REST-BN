@@ -13,6 +13,7 @@ public interface ICobroService
     Task<CuentasDelPedidoDto> DividirAsync(Guid pedidoId, DividirCuentaRequest request, CancellationToken ct);
     Task<CuentasDelPedidoDto> DeshacerDivisionAsync(Guid pedidoId, CancellationToken ct);
     Task<CuentasDelPedidoDto> RegistrarPagoAsync(Guid pedidoId, RegistrarPagoRequest request, CancellationToken ct);
+    Task<CuentasDelPedidoDto> AnularPagoAsync(Guid pedidoId, Guid pagoId, AnularPagoRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -96,6 +97,42 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
         return await Proyectar(DelLocal(localId).Where(p => p.Id == pedidoId)).FirstAsync(ct);
     }
 
+    /// <summary>
+    /// CU-62. El pedido es del local de la sesión (como cobrar, RN-23); el pago, de ese pedido (si no: 404). El turno DEL
+    /// PAGO (no el de quien anula) se carga con tracking: AppDbContext lo toca al guardar, así un cierre simultáneo choca
+    /// (RN-86). El turno y los comprobantes son otros agregados: aquí se consultan y el pedido decide (RN-124, RN-125).
+    /// </summary>
+    public async Task<CuentasDelPedidoDto> AnularPagoAsync(
+        Guid pedidoId, Guid pagoId, AnularPagoRequest request, CancellationToken ct)
+    {
+        var localId = PedidoConsultas.LocalDeLaSesion(actual);
+        var pedido = await DelLocal(localId).ConAgregado().FirstOrDefaultAsync(p => p.Id == pedidoId, ct)
+            ?? throw new NoEncontradoException("Pedido", pedidoId);
+
+        var pago = pedido.Cuentas.SelectMany(c => c.Pagos).FirstOrDefault(p => p.Id == pagoId)
+            ?? throw new NoEncontradoException($"Pago del pedido {pedidoId}", pagoId);
+
+        var turno = await db.TurnosCaja.FirstAsync(t => t.Id == pago.TurnoCajaId, ct);
+        var conComprobante = await db.Comprobantes.AnyAsync(
+            c => c.CuentaId == pago.CuentaId && c.Estado == EstadoComprobante.Emitido, ct);
+
+        var estabaPagado = pedido.Estado == EstadoPedido.Pagado;
+        pedido.AnularPago(pagoId, actual.Id, request.Motivo, turno.CerradoEn is null, conComprobante, Ahora());
+
+        // RN-64: al volver a PorCobrar, el pedido ocupa otra vez su mesa. El caso normal da este mensaje claro;
+        // si otro la ocupa justo a la vez, el índice ux_pedidos_mesa_activa responde el mismo 409 al guardar.
+        if (estabaPagado && pedido.Estado == EstadoPedido.PorCobrar && pedido.MesaId is { } mesaId
+            && await db.Pedidos.AnyAsync(p => p.MesaId == mesaId && p.Id != pedidoId
+                && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar), ct))
+        {
+            throw new ConflictoException(
+                "La mesa ya tiene otro pedido activo: al anular el pago este pedido volvería a ocuparla. Cierra o mueve ese pedido primero.");
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await Proyectar(DelLocal(localId).Where(p => p.Id == pedidoId)).FirstAsync(ct);
+    }
+
     // ---------- Consultas ----------
 
     private async Task<Pedido> CargarVisibleAsync(Guid pedidoId, CancellationToken ct) =>
@@ -106,8 +143,9 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
     private IQueryable<Pedido> DelLocal(Guid localId) => db.Pedidos.Where(p => p.LocalId == localId);
 
     /// <summary>
-    /// Total con la misma fórmula que PedidoProyecciones (RN-31); pagado y saldos sumados en la BD. Los comprobantes
-    /// vigentes de cada cuenta salen en la misma consulta (CU-47): el comprobante referencia la cuenta por id (RN-48).
+    /// Total con la misma fórmula que PedidoProyecciones (RN-31); pagado y saldos sumados en la BD, solo con pagos
+    /// vigentes (RN-125: un anulado aparece en la lista, pero no suma). Los comprobantes vigentes de cada cuenta salen
+    /// en la misma consulta (CU-47): el comprobante referencia la cuenta por id (RN-48).
     /// </summary>
     private IQueryable<CuentasDelPedidoDto> Proyectar(IQueryable<Pedido> pedidos) =>
         pedidos.AsNoTracking().Select(p => new CuentasDelPedidoDto(
@@ -115,21 +153,22 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
             p.Estado,
             p.ModoDivision,
             p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
-            p.Cuentas.SelectMany(c => c.Pagos).Sum(x => x.Monto),
+            p.Cuentas.SelectMany(c => c.Pagos).Where(x => x.AnuladoEn == null).Sum(x => x.Monto),
             p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento
-                - p.Cuentas.SelectMany(c => c.Pagos).Sum(x => x.Monto),
+                - p.Cuentas.SelectMany(c => c.Pagos).Where(x => x.AnuladoEn == null).Sum(x => x.Monto),
             p.Cuentas
                 .OrderBy(c => c.Numero)
                 .Select(c => new CuentaDto(
                     c.Numero,
                     c.Etiqueta,
                     c.Monto,
-                    c.Pagos.Sum(x => x.Monto),
-                    c.Monto - c.Pagos.Sum(x => x.Monto),
+                    c.Pagos.Where(x => x.AnuladoEn == null).Sum(x => x.Monto),
+                    c.Monto - c.Pagos.Where(x => x.AnuladoEn == null).Sum(x => x.Monto),
                     c.Estado,
                     c.Items.Select(i => new CuentaItemDto(i.PedidoDetalleId, i.PedidoDetalle.Producto.Nombre, i.Cantidad)).ToList(),
                     c.Pagos.OrderBy(x => x.CreadoEn)
-                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId, x.CreadoEn)).ToList(),
+                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId, x.CreadoEn,
+                            x.AnuladoEn, x.MotivoAnulacion)).ToList(),
                     db.Comprobantes
                         .Where(x => x.CuentaId == c.Id && x.Estado == EstadoComprobante.Emitido)
                         .OrderBy(x => x.CreadoEn).ThenBy(x => x.Correlativo)
