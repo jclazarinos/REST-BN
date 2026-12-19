@@ -377,6 +377,27 @@ public sealed class UsuariosTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Admin_local_no_restablece_la_contrasena_de_quien_trabaja_en_otro_local_403()
+    {
+        // RN-126: la contraseña vale en todos sus locales; si también trabaja en otro, solo el super admin la restablece.
+        // Con quien trabaja solo en su local, el administrador sí puede (Restablecer_204_…).
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var email = await api.CrearPersonalAsync("Mesero", await api.LocalPrincipalIdAsync(), await api.CrearLocalAsync());
+        var ruta = $"{Ruta}/{await UsuarioIdAsync(email)}/password";
+
+        var porAdmin = await adminLocal.PostAsJsonAsync(ruta, new { nueva = "Temporal2026" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, porAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(email, ApiFactory.PasswordPersonal)); // no cambió nada
+
+        var porSuperAdmin = await superAdmin.PostAsJsonAsync(ruta, new { nueva = "Temporal2026" });
+
+        Assert.Equal(HttpStatusCode.NoContent, porSuperAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(email, "Temporal2026"));
+    }
+
+    [Fact]
     public async Task Restablecer_la_propia_403()
     {
         var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
