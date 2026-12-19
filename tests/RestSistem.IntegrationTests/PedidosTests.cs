@@ -908,4 +908,154 @@ public sealed class PedidosTests(ApiFactory api)
 
         Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
+
+    // ---------- CU-60: reabrir pedido (RN-123) ----------
+
+    private static Task<HttpResponseMessage> ReabrirAsync(HttpClient cliente, Guid pedidoId) =>
+        cliente.PostAsync($"{Ruta}/{pedidoId}/reabrir", null);
+
+    private Task<PedidoDto> EnMesaAsync(Escenario e, Guid mesaId) =>
+        CrearAsync(e.Mesero, new { tipo = "Salon", mesaId, detalles = new[] { new { productoId = e.Plato } } });
+
+    /// <summary>El administrador abre su turno y cobra el pedido completo: queda Pagado y su mesa, libre.</summary>
+    private static async Task PagarTodoAsync(Escenario e, PedidoDto pedido)
+    {
+        (await e.Admin.PostAsJsonAsync("/api/caja/turnos", new { montoInicial = 0m })).EnsureSuccessStatusCode();
+        (await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/pagos", new { metodo = "Efectivo", monto = pedido.Total }, Json.Opciones))
+            .EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Reabrir_pedido_por_cobrar_200_y_admite_platos()
+    {
+        var e = await PrepararAsync();
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
+
+        var resp = await ReabrirAsync(e.Mesero, pedido.Id);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(EstadoPedido.Abierto, (await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.Estado);
+        var postre = await e.Mesero.PostAsJsonAsync($"{Ruta}/{pedido.Id}/detalles", new { detalles = new[] { new { productoId = e.Gaseosa } } });
+        Assert.Equal(HttpStatusCode.OK, postre.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reabrir_abierto_o_pagado_422()
+    {
+        var e = await PrepararAsync();
+        var abierto = await EnMesaAsync(e, e.Mesa.Id);
+        var pagado = await ParaLlevarAsync(e.Mesero, e.Plato);
+        await PedirCuentaAsync(e.Mesero, pagado.Id);
+        await PagarTodoAsync(e, pagado);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ReabrirAsync(e.Mesero, abierto.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ReabrirAsync(e.Mesero, pagado.Id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reabrir_dividido_422()
+    {
+        // RN-123: las cuentas congelaron el total; primero se deshace la división.
+        var e = await PrepararAsync();
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
+        (await e.Admin.PutAsJsonAsync($"{Ruta}/{pedido.Id}/division", new { modo = "Unica" }, Json.Opciones)).EnsureSuccessStatusCode();
+
+        var resp = await ReabrirAsync(e.Mesero, pedido.Id);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("deshaz la división", await DetalleDelErrorAsync(resp));
+    }
+
+    [Fact]
+    public async Task Reabrir_pedido_ajeno_404_y_cocinero_403()
+    {
+        var e = await PrepararAsync();
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
+        var otroMesero = await PersonalDeAsync("Mesero", e.LocalId);
+        var cocinero = await PersonalDeAsync("Cocinero", e.LocalId);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await ReabrirAsync(otroMesero, pedido.Id)).StatusCode); // RN-32
+        Assert.Equal(HttpStatusCode.Forbidden, (await ReabrirAsync(cocinero, pedido.Id)).StatusCode);
+    }
+
+    // ---------- CU-61: cambiar de mesa (RN-27, RN-64, RN-65) ----------
+
+    private static Task<HttpResponseMessage> CambiarMesaAsync(HttpClient cliente, Guid pedidoId, object cuerpo) =>
+        cliente.PutAsJsonAsync($"{Ruta}/{pedidoId}/mesa", cuerpo, Json.Opciones);
+
+    private static async Task<MesaDto> MesaAsync(HttpClient admin, int numero) =>
+        (await (await admin.PostAsJsonAsync("/api/mesas", new { numero, capacidad = 4 })).Content.ReadFromJsonAsync<MesaDto>(Json.Opciones))!;
+
+    [Fact]
+    public async Task Cambiar_mesa_200_libera_la_anterior_y_ocupa_la_nueva()
+    {
+        var e = await PrepararAsync();
+        var mesa2 = await MesaAsync(e.Admin, 2);
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+
+        var resp = await CambiarMesaAsync(e.Mesero, pedido.Id, new { mesaId = mesa2.Id });
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var movido = await resp.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones);
+        Assert.Equal(mesa2.Id, movido!.MesaId);
+        Assert.Equal(2, movido.MesaNumero);
+        await EnMesaAsync(e, e.Mesa.Id); // la mesa 1 quedó libre: se abre otro pedido en ella (201)
+        var enLaNueva = await e.Mesero.PostAsJsonAsync(Ruta, new { tipo = "Salon", mesaId = mesa2.Id }, Json.Opciones);
+        Assert.Equal(HttpStatusCode.Conflict, enLaNueva.StatusCode); // la 2 está ocupada por el pedido movido
+    }
+
+    [Fact]
+    public async Task Cambiar_a_mesa_ocupada_409_de_otro_local_404_o_inactiva_422()
+    {
+        var e = await PrepararAsync();
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        var ocupada = await MesaAsync(e.Admin, 2);
+        await EnMesaAsync(e, ocupada.Id);
+        var inactiva = await MesaAsync(e.Admin, 3);
+        await api.ConDbAsync(db => db.Mesas.Where(m => m.Id == inactiva.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.Activa, false)));
+        var otroLocal = await api.CrearLocalAsync();
+        var deOtroLocal = await MesaAsync(await PersonalDeAsync("Administrador de local", otroLocal), 1);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await CambiarMesaAsync(e.Mesero, pedido.Id, new { mesaId = ocupada.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await CambiarMesaAsync(e.Mesero, pedido.Id, new { mesaId = deOtroLocal.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CambiarMesaAsync(e.Mesero, pedido.Id, new { mesaId = inactiva.Id })).StatusCode);
+
+        var sigue = await e.Mesero.GetFromJsonAsync<PedidoDto>($"{Ruta}/{pedido.Id}", Json.Opciones);
+        Assert.Equal(e.Mesa.Id, sigue!.MesaId); // ningún intento fallido lo movió
+    }
+
+    [Fact]
+    public async Task Cambiar_mesa_de_para_llevar_o_pagado_422_y_sin_mesaId_400()
+    {
+        var e = await PrepararAsync();
+        var mesa2 = await MesaAsync(e.Admin, 2);
+        var paraLlevar = await ParaLlevarAsync(e.Mesero, e.Plato);
+        var pagado = await EnMesaAsync(e, e.Mesa.Id);
+        await PedirCuentaAsync(e.Mesero, pagado.Id);
+        await PagarTodoAsync(e, pagado);
+        var abierto = await EnMesaAsync(e, e.Mesa.Id);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CambiarMesaAsync(e.Mesero, paraLlevar.Id, new { mesaId = mesa2.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CambiarMesaAsync(e.Mesero, pagado.Id, new { mesaId = mesa2.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CambiarMesaAsync(e.Mesero, abierto.Id, new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cambiar_a_la_misma_mesa_200_y_pedido_ajeno_404()
+    {
+        var e = await PrepararAsync();
+        var mesa2 = await MesaAsync(e.Admin, 2);
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        var otroMesero = await PersonalDeAsync("Mesero", e.LocalId);
+
+        var misma = await CambiarMesaAsync(e.Mesero, pedido.Id, new { mesaId = e.Mesa.Id });
+        var ajeno = await CambiarMesaAsync(otroMesero, pedido.Id, new { mesaId = mesa2.Id });
+
+        Assert.Equal(HttpStatusCode.OK, misma.StatusCode);
+        Assert.Equal(e.Mesa.Id, (await misma.Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!.MesaId);
+        Assert.Equal(HttpStatusCode.NotFound, ajeno.StatusCode); // RN-32
+    }
 }

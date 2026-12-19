@@ -137,3 +137,10 @@ public sealed record AplicarDescuentoRequest
     [Range(typeof(decimal), "0", MontoAttribute.Maximo, ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public required decimal? Monto { get; init; }
 }
+
+/// <summary>CU-61: la mesa nueva del pedido de Salón (del local, activa y libre).</summary>
+public sealed record CambiarMesaRequest
+{
+    [Required]
+    public required Guid? MesaId { get; init; }
+}

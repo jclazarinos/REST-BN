@@ -1,7 +1,5 @@
 using Mediator;
 
-using Microsoft.EntityFrameworkCore;
-
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Tiempo;
@@ -56,7 +54,7 @@ internal sealed class CrearPedidoHandler(
         return await PedidoLectura.ObtenerAsync(lectura, actual, pedido.Id, ct);
     }
 
-    /// <summary>RN-27 (salón con mesa), RN-65 (del local y activa) y RN-64 (libre). Solo lee: ILecturaDb.</summary>
+    /// <summary>RN-27 (salón con mesa); RN-65 y RN-64 en ReglasMesa (compartidas con CambiarMesa). Solo lee: ILecturaDb.</summary>
     private async Task ValidarMesaAsync(Guid localId, Guid? mesaId, CancellationToken ct)
     {
         if (mesaId is null)
@@ -64,30 +62,6 @@ internal sealed class CrearPedidoHandler(
             throw new ReglaNegocioException("Un pedido de salón necesita una mesa.");
         }
 
-        // RN-64: una mesa está ocupada si tiene un pedido activo (Abierto o PorCobrar), como el índice ux_pedidos_mesa_activa.
-        // De cualquier local: el filtro por local ya lo aplica la mesa. EF la traduce como subconsulta (EXISTS).
-        var pedidosActivos = lectura.Pedidos
-            .Where(p => p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar);
-        var mesa = await lectura.Mesas
-            .Where(m => m.Id == mesaId && m.LocalId == localId)
-            .Select(m => new
-            {
-                m.Numero,
-                m.Activa,
-                Ocupada = pedidosActivos.Any(p => p.MesaId == m.Id),
-            })
-            .FirstOrDefaultAsync(ct)
-            ?? throw new NoEncontradoException("Mesa", mesaId);
-
-        if (!mesa.Activa)
-        {
-            throw new ReglaNegocioException($"La mesa {mesa.Numero} está desactivada.");
-        }
-
-        // El caso normal da este mensaje; el caso simultáneo lo atrapa el índice ux_pedidos_mesa_activa.
-        if (mesa.Ocupada)
-        {
-            throw new ConflictoException($"La mesa {mesa.Numero} ya tiene un pedido abierto.");
-        }
+        await ReglasMesa.ValidarDisponibleAsync(lectura, localId, mesaId.Value, ct);
     }
 }
