@@ -57,7 +57,22 @@ public sealed record ComprobanteResumenDto(
     EstadoSunat? EstadoSunat,
     DateTime CreadoEn);
 
-/// <summary>El comprobante completo: lo que se imprime y la bitácora de SUNAT. Total = OpGravada + Igv (RN-38).</summary>
+/// <summary>
+/// RN-127: quién emitió, copiado al emitir (para la representación impresa). La empresa (RUC, razón social, nombre
+/// comercial, domicilio fiscal) y el establecimiento (dirección y código SUNAT del local).
+/// </summary>
+public sealed record EmisorDto(
+    string Ruc,
+    string RazonSocial,
+    string? NombreComercial,
+    string DomicilioFiscal,
+    string? DireccionEstablecimiento,
+    string? CodigoEstablecimiento);
+
+/// <summary>
+/// El comprobante completo: lo que se imprime y la bitácora de SUNAT. Total = OpGravada + Igv (RN-38). Emisor null:
+/// emitido sin empresa configurada (o antes de RN-127).
+/// </summary>
 public sealed record ComprobanteDto(
     Guid Id,
     TipoComprobante Tipo,
@@ -81,6 +96,7 @@ public sealed record ComprobanteDto(
     string? EnlacePdf,
     string? Hash,
     DateTime CreadoEn,
+    EmisorDto? Emisor,
     IReadOnlyList<LineaComprobanteDto> Lineas,
     IReadOnlyList<EnvioSunatDto> Envios);
 

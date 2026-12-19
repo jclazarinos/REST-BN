@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 
+using Microsoft.EntityFrameworkCore;
+
+using RestSistem.Application.Caja;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Comprobantes;
@@ -561,5 +564,113 @@ public sealed class ComprobantesTests(ApiFactory api)
         var resp = await EmitirAsync(e.Cajero, pedido.Id,
             new { tipo = "Factura", clienteTipoDoc = "RUC", clienteNumDoc = "20123456789", clienteNombre = "Empresa SAC" });
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    // ---------- RN-127: el emisor se congela en el comprobante ----------
+
+    private async Task<HttpClient> ConEmpresaAsync(string ruc = EmpresaTests.RucValido, string razonSocial = "Restaurantes del Sur SAC")
+    {
+        var duenio = await api.CrearClienteAutenticadoAsync();
+        (await duenio.PutAsJsonAsync("/api/empresa", EmpresaTests.Datos(ruc, razonSocial))).EnsureSuccessStatusCode();
+        return duenio;
+    }
+
+    [Fact]
+    public async Task Comprobante_lleva_los_datos_del_emisor()
+    {
+        await ConEmpresaAsync();
+        var e = await PrepararAsync();
+        await api.ConDbAsync(db => db.Locales.Where(l => l.Id == e.LocalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CodigoSunat, "0002").SetProperty(l => l.Direccion, "Jr. Unión 200, Lima")));
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+
+        Assert.NotNull(boleta.Emisor);
+        Assert.Equal(EmpresaTests.RucValido, boleta.Emisor.Ruc);
+        Assert.Equal("Restaurantes del Sur SAC", boleta.Emisor.RazonSocial);
+        Assert.Equal("El Fogón", boleta.Emisor.NombreComercial);
+        Assert.Equal("Av. Arequipa 100, Lima", boleta.Emisor.DomicilioFiscal);
+        Assert.Equal("Jr. Unión 200, Lima", boleta.Emisor.DireccionEstablecimiento);
+        Assert.Equal("0002", boleta.Emisor.CodigoEstablecimiento);
+    }
+
+    [Fact]
+    public async Task Cambiar_la_empresa_no_cambia_un_comprobante_ya_emitido()
+    {
+        var duenio = await ConEmpresaAsync();
+        var e = await PrepararAsync();
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+
+        (await duenio.PutAsJsonAsync("/api/empresa", EmpresaTests.Datos(EmpresaTests.OtroRucValido, "Nueva Razón SAC")))
+            .EnsureSuccessStatusCode();
+        await api.ConDbAsync(db => db.Locales.Where(l => l.Id == e.LocalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Direccion, "Otra dirección 999")));
+
+        var reimpresa = await LeerAsync(await e.Cajero.GetAsync($"{Ruta}/{boleta.Id}"));
+        Assert.Equal(boleta.Emisor, reimpresa.Emisor); // RN-48: lo que se envió a SUNAT
+
+        var otroPedido = await PagadoAsync(e, e.Gaseosa);
+        var nueva = await EmitirOkAsync(e.Cajero, otroPedido.Id, BoletaVarios);
+        Assert.Equal(EmpresaTests.OtroRucValido, nueva.Emisor!.Ruc);
+        Assert.Equal("Otra dirección 999", nueva.Emisor.DireccionEstablecimiento);
+    }
+
+    [Fact]
+    public async Task Sin_empresa_se_emite_con_emisor_null()
+    {
+        await api.ConDbAsync(db => db.Empresas.ExecuteDeleteAsync());
+        var e = await PrepararAsync();
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+
+        Assert.Null(boleta.Emisor);
+        Assert.Equal(EstadoSunat.Aceptado, boleta.EstadoSunat); // se emite igual: el proveedor real aún no se elige
+    }
+
+    // ---------- CU-47: la cuenta dice qué comprobantes vigentes tiene ----------
+
+    private static async Task<CuentaDto> CuentaAsync(HttpClient cliente, Guid pedidoId, int numero = 1)
+    {
+        var resp = await cliente.GetAsync($"/api/pedidos/{pedidoId}/cuentas");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var cuentas = (await resp.Content.ReadFromJsonAsync<CuentasDelPedidoDto>(Json.Opciones))!;
+        return cuentas.Cuentas.Single(c => c.Numero == numero);
+    }
+
+    [Fact]
+    public async Task Cuenta_lista_sus_comprobantes_vigentes()
+    {
+        var e = await PrepararAsync();
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        Assert.Empty((await CuentaAsync(e.Cajero, pedido.Id)).Comprobantes);
+
+        var nota = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "NotaVenta" });
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios); // una nota de venta no impide la boleta
+
+        var cuenta = await CuentaAsync(e.Cajero, pedido.Id);
+        Assert.Equal(
+            [
+                new ComprobanteDeCuentaDto(nota.Id, TipoComprobante.NotaVenta, nota.Numero, null),
+                new ComprobanteDeCuentaDto(boleta.Id, TipoComprobante.Boleta, boleta.Numero, EstadoSunat.Aceptado),
+            ],
+            cuenta.Comprobantes);
+        Assert.Equal(cuenta.Comprobantes, (await CuentaAsync(e.Mesero, pedido.Id)).Comprobantes); // visible igual que el pedido
+    }
+
+    [Fact]
+    public async Task Un_comprobante_anulado_no_aparece_en_la_cuenta()
+    {
+        var e = await PrepararAsync();
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+        (await e.Admin.PostAsJsonAsync($"{Ruta}/{boleta.Id}/anular", new { motivo = "Error en el documento" })).EnsureSuccessStatusCode();
+
+        Assert.Empty((await CuentaAsync(e.Cajero, pedido.Id)).Comprobantes);
+
+        var otra = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios); // y se puede emitir otra (RN-45)
+        Assert.Equal([otra.Id], (await CuentaAsync(e.Cajero, pedido.Id)).Comprobantes.Select(c => c.Id));
     }
 }

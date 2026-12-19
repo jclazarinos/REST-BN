@@ -42,6 +42,7 @@ public interface IAppDbContext
     // Comprobantes
     DbSet<SerieComprobante> SeriesComprobante { get; }
     DbSet<Comprobante> Comprobantes { get; }
+    DbSet<Empresa> Empresas { get; }
     DbSet<ComprobanteDetalle> ComprobanteDetalles { get; }
     DbSet<ComprobanteEnvio> ComprobanteEnvios { get; }
 

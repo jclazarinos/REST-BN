@@ -13,6 +13,8 @@ public interface ILecturaDb
 {
     IQueryable<Categoria> Categorias { get; }
 
+    IQueryable<Empresa> Empresas { get; }
+
     IQueryable<Mesa> Mesas { get; }
 
     IQueryable<Pedido> Pedidos { get; }

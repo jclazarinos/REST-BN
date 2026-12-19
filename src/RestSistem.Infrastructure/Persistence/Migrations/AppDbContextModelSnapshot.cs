@@ -205,6 +205,26 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("descuento");
 
+                    b.Property<string>("EmisorDomicilioFiscal")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("emisor_domicilio_fiscal");
+
+                    b.Property<string>("EmisorNombreComercial")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("emisor_nombre_comercial");
+
+                    b.Property<string>("EmisorRazonSocial")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("emisor_razon_social");
+
+                    b.Property<string>("EmisorRuc")
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("emisor_ruc");
+
                     b.Property<string>("EnlacePdf")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -214,6 +234,16 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)")
                         .HasColumnName("entorno_sunat");
+
+                    b.Property<string>("EstablecimientoCodigo")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("establecimiento_codigo");
+
+                    b.Property<string>("EstablecimientoDireccion")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("establecimiento_direccion");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -580,6 +610,52 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("documentos_consultados", null, t =>
                         {
                             t.HasCheckConstraint("ck_documentos_consultados_tipo_doc", "tipo_doc IN ('DNI', 'RUC')");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Empresa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("DomicilioFiscal")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("domicilio_fiscal");
+
+                    b.Property<string>("NombreComercial")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre_comercial");
+
+                    b.Property<string>("RazonSocial")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("razon_social");
+
+                    b.Property<string>("Ruc")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("ruc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_empresa");
+
+                    b.ToTable("empresa", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_empresa_ruc", "ruc ~ '^[0-9]{11}$'");
                         });
                 });
 

@@ -42,6 +42,14 @@ internal sealed class ComprobanteConfiguration : IEntityTypeConfiguration<Compro
         builder.Property(c => c.ClienteNumDoc).HasMaxLength(Comprobante.NumDocMaxLength);
         builder.Property(c => c.ClienteNombre).HasMaxLength(Comprobante.NombreMaxLength);
         builder.Property(c => c.ClienteDireccion).HasMaxLength(Comprobante.DireccionMaxLength);
+
+        // RN-127: copia del emisor y del establecimiento al emitir (null en los emitidos sin empresa o antes de la regla).
+        builder.Property(c => c.EmisorRuc).HasMaxLength(Empresa.RucLength);
+        builder.Property(c => c.EmisorRazonSocial).HasMaxLength(Empresa.RazonSocialMaxLength);
+        builder.Property(c => c.EmisorNombreComercial).HasMaxLength(Empresa.NombreComercialMaxLength);
+        builder.Property(c => c.EmisorDomicilioFiscal).HasMaxLength(Empresa.DomicilioFiscalMaxLength);
+        builder.Property(c => c.EstablecimientoDireccion).HasMaxLength(Local.DireccionMaxLength);
+        builder.Property(c => c.EstablecimientoCodigo).HasMaxLength(Local.CodigoSunatMaxLength);
         builder.Property(c => c.Descuento).HasPrecision(10, 2);
         builder.Property(c => c.OpGravada).HasPrecision(10, 2);
         builder.Property(c => c.Igv).HasPrecision(10, 2);

@@ -84,6 +84,13 @@ public sealed record CuentaItemDto(Guid DetalleId, string Producto, int Cantidad
 
 public sealed record PagoDto(Guid Id, MetodoPago Metodo, decimal Monto, string? Referencia, Guid TurnoCajaId, DateTime CreadoEn);
 
+/// <summary>CU-47: un comprobante VIGENTE (Emitido) de la cuenta, para reimprimirlo y no emitir otro igual (RN-45).</summary>
+public sealed record ComprobanteDeCuentaDto(Guid Id, TipoComprobante Tipo, string Numero, EstadoSunat? EstadoSunat);
+
+/// <summary>
+/// Comprobantes: los vigentes de la cuenta (un anulado no aparece), del primero al último. Con una boleta o factura entre
+/// ellos ya no se emite otra (RN-45: 409); una nota de venta no lo impide.
+/// </summary>
 public sealed record CuentaDto(
     short Numero,
     string? Etiqueta,
@@ -92,7 +99,8 @@ public sealed record CuentaDto(
     decimal Saldo,
     EstadoCuenta Estado,
     IReadOnlyList<CuentaItemDto> Items,
-    IReadOnlyList<PagoDto> Pagos);
+    IReadOnlyList<PagoDto> Pagos,
+    IReadOnlyList<ComprobanteDeCuentaDto> Comprobantes);
 
 /// <summary>
 /// CU-47: cómo va el cobro de un pedido. Sin dividir no hay cuentas y Saldo = Total. Total sigue RN-31;

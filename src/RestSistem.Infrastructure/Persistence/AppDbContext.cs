@@ -45,6 +45,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // Comprobantes
     public DbSet<SerieComprobante> SeriesComprobante => Set<SerieComprobante>();
     public DbSet<Comprobante> Comprobantes => Set<Comprobante>();
+    public DbSet<Empresa> Empresas => Set<Empresa>();
     public DbSet<ComprobanteDetalle> ComprobanteDetalles => Set<ComprobanteDetalle>();
     public DbSet<ComprobanteEnvio> ComprobanteEnvios => Set<ComprobanteEnvio>();
 

@@ -105,8 +105,11 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
     /// <summary>RN-23: cobrar no filtra por mesero (la caja cobra los pedidos de todos), solo por el local.</summary>
     private IQueryable<Pedido> DelLocal(Guid localId) => db.Pedidos.Where(p => p.LocalId == localId);
 
-    /// <summary>Total con la misma fórmula que PedidoProyecciones (RN-31); pagado y saldos sumados en la BD.</summary>
-    private static IQueryable<CuentasDelPedidoDto> Proyectar(IQueryable<Pedido> pedidos) =>
+    /// <summary>
+    /// Total con la misma fórmula que PedidoProyecciones (RN-31); pagado y saldos sumados en la BD. Los comprobantes
+    /// vigentes de cada cuenta salen en la misma consulta (CU-47): el comprobante referencia la cuenta por id (RN-48).
+    /// </summary>
+    private IQueryable<CuentasDelPedidoDto> Proyectar(IQueryable<Pedido> pedidos) =>
         pedidos.AsNoTracking().Select(p => new CuentasDelPedidoDto(
             p.Id,
             p.Estado,
@@ -126,7 +129,12 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
                     c.Estado,
                     c.Items.Select(i => new CuentaItemDto(i.PedidoDetalleId, i.PedidoDetalle.Producto.Nombre, i.Cantidad)).ToList(),
                     c.Pagos.OrderBy(x => x.CreadoEn)
-                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId, x.CreadoEn)).ToList()))
+                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId, x.CreadoEn)).ToList(),
+                    db.Comprobantes
+                        .Where(x => x.CuentaId == c.Id && x.Estado == EstadoComprobante.Emitido)
+                        .OrderBy(x => x.CreadoEn).ThenBy(x => x.Correlativo)
+                        .Select(x => new ComprobanteDeCuentaDto(x.Id, x.Tipo, x.Serie + "-" + x.Correlativo.ToString(), x.EstadoSunat))
+                        .ToList()))
                 .ToList()));
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
