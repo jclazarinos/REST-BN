@@ -41,6 +41,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<Cuenta> Cuentas => Set<Cuenta>();
     public DbSet<CuentaItem> CuentaItems => Set<CuentaItem>();
     public DbSet<Pago> Pagos => Set<Pago>();
+    public DbSet<AjusteCaja> AjustesCaja => Set<AjusteCaja>();
 
     // Comprobantes
     public DbSet<SerieComprobante> SeriesComprobante => Set<SerieComprobante>();
@@ -87,6 +88,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-73: dos personas crearon a la vez la cuenta 1 del mismo pedido (dos primeros pagos simultáneos sin dividir).
         // El INSERT choca antes de que se compare el xmin del pedido, pero es el mismo choque: mismo 409 y mismo consejo.
         ["ix_cuentas_pedido_id_numero"] = "Otra persona modificó este pedido al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.",
+
+        // RN-130: dos administradores ajustaron a la vez el mismo pago.
+        ["ux_ajustes_caja_pago"] = "Ese pago ya tiene un ajuste: un pago se ajusta una sola vez.",
 
         // RN-45: dos cajeros emitieron a la vez una boleta o factura para la misma cuenta.
         ["ux_comprobantes_cuenta_vigente"] = "La cuenta ya tiene una boleta o factura vigente: anúlala para emitir otra.",
@@ -197,8 +201,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     /// </summary>
     private void TocarTurnosConPagosNuevos()
     {
+        // También un ajuste nuevo (CU-64): anotarlo y cerrar ese turno a la vez debe chocar (RN-132).
         var turnoIds = ChangeTracker.Entries<Pago>().Where(e => e.State is EntityState.Added or EntityState.Modified)
-            .Select(e => e.Entity.TurnoCajaId).ToHashSet();
+            .Select(e => e.Entity.TurnoCajaId)
+            .Concat(ChangeTracker.Entries<AjusteCaja>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.TurnoCajaId))
+            .ToHashSet();
         if (turnoIds.Count == 0)
         {
             return;

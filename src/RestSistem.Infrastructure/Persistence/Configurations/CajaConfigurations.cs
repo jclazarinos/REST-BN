@@ -33,6 +33,34 @@ internal sealed class TurnoCajaConfiguration : IEntityTypeConfiguration<TurnoCaj
         // Restrict: un turno es historia de caja; ni el local ni el cajero se borran (se desactivan).
         builder.HasOne(t => t.Local).WithMany().HasForeignKey(t => t.LocalId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(t => t.Cajero).WithMany().HasForeignKey(t => t.CajeroId).OnDelete(DeleteBehavior.Restrict);
+
+        // CU-64: los ajustes son parte del agregado del turno donde se anotan. Restrict: un turno no se borra.
+        builder.HasMany(t => t.Ajustes).WithOne().HasForeignKey(a => a.TurnoCajaId).OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(t => t.Ajustes).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+internal sealed class AjusteCajaConfiguration : IEntityTypeConfiguration<AjusteCaja>
+{
+    public void Configure(EntityTypeBuilder<AjusteCaja> builder)
+    {
+        builder.ToTable("ajustes_caja", t =>
+        {
+            t.HasCheckConstraint("ck_ajustes_caja_monto", "monto > 0");
+            t.HasCheckConstraint("ck_ajustes_caja_metodos", "metodo_origen <> metodo_destino"); // RN-131
+        });
+
+        builder.Property(a => a.MetodoOrigen).HasConversion<string>().HasMaxLength(20);
+        builder.Property(a => a.MetodoDestino).HasConversion<string>().HasMaxLength(20);
+        builder.Property(a => a.Monto).HasPrecision(10, 2);
+        builder.Property(a => a.Motivo).HasMaxLength(AjusteCaja.MotivoMaxLength).IsRequired();
+
+        // RN-130: un ajuste por pago. El servicio lo comprueba; el índice lo GARANTIZA si dos lo ajustan a la vez.
+        builder.HasIndex(a => a.PagoId).IsUnique().HasDatabaseName("ux_ajustes_caja_pago");
+
+        // El pago es de otro agregado (Pedido): solo por id. Restrict: ni el pago ni el usuario desaparecen por debajo.
+        builder.HasOne<Pago>().WithMany().HasForeignKey(a => a.PagoId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Usuario>().WithMany().HasForeignKey(a => a.RegistradoPorId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

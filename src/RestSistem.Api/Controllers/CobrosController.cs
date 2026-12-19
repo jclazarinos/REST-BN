@@ -82,4 +82,21 @@ public sealed class CobrosController(ICobroService cobros) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<CuentasDelPedidoDto> AnularPago(Guid pedidoId, Guid pagoId, AnularPagoRequest request, CancellationToken ct) =>
         await cobros.AnularPagoAsync(pedidoId, pagoId, request, ct);
+
+    /// <summary>
+    /// CU-64: corrige el método de un pago de un turno YA CERRADO (ese cierre no se toca). Se anota en un turno abierto
+    /// del local (el propio si no se indica turnoCajaId) y mueve el monto (todo o parte) a otro método en los reportes;
+    /// lo cobrado y el esperado del turno abierto no cambian. Turno del pago abierto (usa anular), pago anulado, mismo
+    /// método, monto fuera de rango o sin turno donde anotarlo: 422. Ya ajustado: 409. Sin motivo: 400. Ajeno: 404.
+    /// </summary>
+    [HttpPost("pagos/{pagoId:guid}/ajuste")]
+    [Authorize(Policy = Permisos.PagosAnular)]
+    [ProducesResponseType<CuentasDelPedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-130 ya ajustado; RN-86 cierre a la vez
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CuentasDelPedidoDto> AjustarPago(Guid pedidoId, Guid pagoId, AjustarPagoRequest request, CancellationToken ct) =>
+        await cobros.AjustarPagoAsync(pedidoId, pagoId, request, ct);
 }

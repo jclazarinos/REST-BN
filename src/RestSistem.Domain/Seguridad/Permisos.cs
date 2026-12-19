@@ -65,7 +65,7 @@ public static class Permisos
         new(CajaOperar, "Caja", "Abrir y cerrar su turno de caja"),
         new(CajaVerCierres, "Caja", "Ver los cierres de caja del local"),
         new(PagosRegistrar, "Caja", "Registrar pagos"),
-        new(PagosAnular, "Caja", "Anular un pago mal registrado mientras su turno de caja siga abierto"),
+        new(PagosAnular, "Caja", "Anular o ajustar un pago mal registrado (anular con su turno abierto; ajustar el método si ya cerró)"),
         new(CuentasDividir, "Caja", "Dividir la cuenta de un pedido"),
         new(ComprobantesEmitir, "Comprobantes", "Emitir notas de venta, boletas y facturas"),
         new(ComprobantesAnular, "Comprobantes", "Anular comprobantes emitidos"),

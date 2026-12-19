@@ -38,6 +38,7 @@ public interface IAppDbContext
     DbSet<Cuenta> Cuentas { get; }
     DbSet<CuentaItem> CuentaItems { get; }
     DbSet<Pago> Pagos { get; }
+    DbSet<AjusteCaja> AjustesCaja { get; }
 
     // Comprobantes
     DbSet<SerieComprobante> SeriesComprobante { get; }
