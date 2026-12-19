@@ -8,6 +8,11 @@ public class Usuario : Entidad
     public const int NombreMaxLength = 100;
     public const int EmailMaxLength = 150;
 
+    /// <summary>RN-121: la misma regla al crear personal, cambiar la propia contraseña y restablecer la de otro.</summary>
+    public const int PasswordMinLength = 8;
+
+    public const int PasswordMaxLength = 100;
+
     public required string Nombre { get; set; }
 
     /// <summary>Siempre en minúsculas (ver <see cref="NormalizarEmail"/>). Único.</summary>

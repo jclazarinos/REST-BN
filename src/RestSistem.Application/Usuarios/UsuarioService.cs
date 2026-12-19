@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using RestSistem.Application.Auth;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
@@ -15,6 +16,8 @@ public interface IUsuarioService
     Task<UsuarioDetalleDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct);
     Task<UsuarioDetalleDto> AsignarLocalAsync(Guid usuarioId, Guid localId, AsignarLocalRequest request, CancellationToken ct);
     Task QuitarLocalAsync(Guid usuarioId, Guid localId, CancellationToken ct);
+    Task<UsuarioDetalleDto> ActualizarAsync(Guid id, ActualizarUsuarioRequest request, CancellationToken ct);
+    Task RestablecerPasswordAsync(Guid id, RestablecerPasswordRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -22,7 +25,11 @@ public interface IUsuarioService
 /// 1) alcance: solo el personal de su local; 2) no escalar: solo asigna roles cuyos permisos él tiene;
 /// 3) no a sí mismo: no cambia su propia asignación.
 /// </summary>
-internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordHasher, IUsuarioActual actual) : IUsuarioService
+internal sealed class UsuarioService(
+    IAppDbContext db,
+    IPasswordHasher passwordHasher,
+    IUsuarioActual actual,
+    TimeProvider reloj) : IUsuarioService
 {
     public async Task<ResultadoPaginado<UsuarioDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct)
     {
@@ -157,6 +164,42 @@ internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordH
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>CU-57: nombre y activo. Desactivar corta sus sesiones (RN-120); el login ya rechaza a un inactivo (RN-01).</summary>
+    public async Task<UsuarioDetalleDto> ActualizarAsync(Guid id, ActualizarUsuarioRequest request, CancellationToken ct)
+    {
+        var usuario = await ObtenerGestionableAsync(id, ct);
+        var desactivar = usuario.Activo && request.Activo == false;
+
+        // RN-126: activo es global (vale en todos sus locales). Si también trabaja en otro local, solo el super admin lo
+        // cambia, en los dos sentidos: así un administrador tampoco deshace una desactivación del super admin.
+        if (!actual.EsSuperAdmin && usuario.Activo != request.Activo
+            && await db.UsuarioLocales.AnyAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId != actual.LocalId, ct))
+        {
+            throw new AccesoDenegadoException(
+                "Esta persona también trabaja en otros locales: solo un super admin puede activarla o desactivarla.");
+        }
+
+        usuario.Nombre = request.Nombre.Trim();
+        usuario.Activo = request.Activo!.Value;
+        if (desactivar)
+        {
+            await SesionesUsuario.RevocarTodasAsync(db, usuario.Id, reloj.GetUtcNow().UtcDateTime, ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await ObtenerAsync(usuario.Id, ct);
+    }
+
+    /// <summary>CU-59: contraseña temporal; corta sus sesiones (RN-120). La propia se cambia con CU-58, sabiendo la actual.</summary>
+    public async Task RestablecerPasswordAsync(Guid id, RestablecerPasswordRequest request, CancellationToken ct)
+    {
+        var usuario = await ObtenerGestionableAsync(id, ct);
+
+        usuario.PasswordHash = passwordHasher.Hash(request.Nueva);
+        await SesionesUsuario.RevocarTodasAsync(db, usuario.Id, reloj.GetUtcNow().UtcDateTime, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     // ---------- Reglas de seguridad ----------
 
     /// <summary>Null para super admin (ve todo); si no, el local de su sesión.</summary>
@@ -192,6 +235,28 @@ internal sealed class UsuarioService(IAppDbContext db, IPasswordHasher passwordH
         if (!actual.EsSuperAdmin && usuario.Id == actual.Id)
         {
             throw new AccesoDenegadoException("No puedes cambiar tu propia asignación.");
+        }
+
+        return usuario;
+    }
+
+    /// <summary>
+    /// La persona sobre la que actúan CU-57 y CU-59, cargada con tracking. RN-08: quien no es super admin solo gestiona
+    /// a quien tiene asignación en el local de su sesión (si no, 404: no confirma que exista); un super admin no tiene
+    /// asignaciones, así que solo otro super admin lo gestiona. RN-09: nadie se edita ni se restablece a sí mismo (403),
+    /// tampoco el super admin: desactivarse lo dejaría fuera y su contraseña se cambia con CU-58.
+    /// </summary>
+    private async Task<Usuario> ObtenerGestionableAsync(Guid usuarioId, CancellationToken ct)
+    {
+        var alcance = Alcance();
+        var usuario = await db.Usuarios
+            .Where(u => u.Id == usuarioId && (alcance == null || u.Locales.Any(ul => ul.LocalId == alcance)))
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Usuario", usuarioId);
+
+        if (usuario.Id == actual.Id)
+        {
+            throw new AccesoDenegadoException("No puedes editarte ni restablecer tu contraseña desde la gestión de personal.");
         }
 
         return usuario;

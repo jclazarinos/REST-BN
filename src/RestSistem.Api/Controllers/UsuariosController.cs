@@ -41,6 +41,33 @@ public sealed class UsuariosController(IUsuarioService usuarios) : ControllerBas
         return CreatedAtRoute(nameof(ObtenerUsuario), new { id = creado.Id }, creado);
     }
 
+    /// <summary>
+    /// CU-57: corrige el nombre o activa y desactiva a la persona (el email no cambia). Desactivarla corta sus sesiones
+    /// (RN-120). Fuera de tu local: 404 (RN-08); a ti mismo: 403 (RN-09).
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<UsuarioDetalleDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<UsuarioDetalleDto> Actualizar(Guid id, ActualizarUsuarioRequest request, CancellationToken ct) =>
+        await usuarios.ActualizarAsync(id, request, ct);
+
+    /// <summary>
+    /// CU-59: contraseña temporal para quien olvidó la suya; corta sus sesiones (RN-120). Fuera de tu local: 404 (RN-08);
+    /// la propia: 403 (se cambia con POST /api/auth/cambiar-password).
+    /// </summary>
+    [HttpPost("{id:guid}/password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RestablecerPassword(Guid id, RestablecerPasswordRequest request, CancellationToken ct)
+    {
+        await usuarios.RestablecerPasswordAsync(id, request, ct);
+        return NoContent();
+    }
+
     /// <summary>Asigna (o cambia) el rol del usuario en un local. Idempotente.</summary>
     [HttpPut("{id:guid}/locales/{localId:guid}")]
     [ProducesResponseType<UsuarioDetalleDto>(StatusCodes.Status200OK)]

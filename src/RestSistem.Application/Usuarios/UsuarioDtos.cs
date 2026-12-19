@@ -31,7 +31,7 @@ public sealed record CrearUsuarioRequest
     [Required, EmailAddress, StringLength(Usuario.EmailMaxLength)]
     public required string Email { get; init; }
 
-    [Required, StringLength(100, MinimumLength = 8)]
+    [Required, StringLength(Usuario.PasswordMaxLength, MinimumLength = Usuario.PasswordMinLength)]
     public required string Password { get; init; }
 
     /// <summary>Local donde trabajará. El administrador de un local solo puede usar el suyo (o dejarlo vacío).</summary>
@@ -39,6 +39,24 @@ public sealed record CrearUsuarioRequest
 
     /// <summary>Rol en ese local. Obligatorio salvo para super admin creando un usuario sin asignación.</summary>
     public Guid? RolId { get; init; }
+}
+
+/// <summary>CU-57: corrige el nombre o activa y desactiva a la persona. El email no cambia (es su usuario de acceso).</summary>
+public sealed record ActualizarUsuarioRequest
+{
+    [Required, StringLength(Usuario.NombreMaxLength, MinimumLength = 2)]
+    public required string Nombre { get; init; }
+
+    /// <summary>bool? + [Required]: un cuerpo sin "activo" responde 400 en vez de desactivar a la persona sin querer.</summary>
+    [Required]
+    public bool? Activo { get; init; }
+}
+
+/// <summary>CU-59: contraseña temporal que el administrador le comunica en persona.</summary>
+public sealed record RestablecerPasswordRequest
+{
+    [Required, StringLength(Usuario.PasswordMaxLength, MinimumLength = Usuario.PasswordMinLength)]
+    public required string Nueva { get; init; }
 }
 
 public sealed record AsignarLocalRequest

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 
 using RestSistem.Application.Usuarios;
+using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Auth;
 
@@ -28,6 +29,16 @@ public sealed record CambiarLocalRequest
     public required string RefreshToken { get; init; }
 
     public required Guid LocalId { get; init; }
+}
+
+/// <summary>CU-58: la propia contraseña. La actual se pide siempre, aunque haya sesión (un equipo compartido).</summary>
+public sealed record CambiarPasswordRequest
+{
+    [Required]
+    public required string Actual { get; init; }
+
+    [Required, StringLength(Usuario.PasswordMaxLength, MinimumLength = Usuario.PasswordMinLength)]
+    public required string Nueva { get; init; }
 }
 
 /// <summary>Un local en el que el usuario puede trabajar, con su rol ahí (null para super admin).</summary>
