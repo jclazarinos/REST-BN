@@ -170,13 +170,10 @@ internal sealed class UsuarioService(
         var usuario = await ObtenerGestionableAsync(id, ct);
         var desactivar = usuario.Activo && request.Activo == false;
 
-        // RN-126: activo es global (vale en todos sus locales). Si también trabaja en otro local, solo el super admin lo
-        // cambia, en los dos sentidos: así un administrador tampoco deshace una desactivación del super admin.
-        if (!actual.EsSuperAdmin && usuario.Activo != request.Activo
-            && await db.UsuarioLocales.AnyAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId != actual.LocalId, ct))
+        // RN-126, en los dos sentidos: así un administrador tampoco deshace una desactivación del super admin.
+        if (usuario.Activo != request.Activo)
         {
-            throw new AccesoDenegadoException(
-                "Esta persona también trabaja en otros locales: solo un super admin puede activarla o desactivarla.");
+            await ExigirSoloDeMiLocalAsync(usuario, "activarla o desactivarla", ct);
         }
 
         usuario.Nombre = request.Nombre.Trim();
@@ -194,6 +191,7 @@ internal sealed class UsuarioService(
     public async Task RestablecerPasswordAsync(Guid id, RestablecerPasswordRequest request, CancellationToken ct)
     {
         var usuario = await ObtenerGestionableAsync(id, ct);
+        await ExigirSoloDeMiLocalAsync(usuario, "restablecer su contraseña", ct); // RN-126: la contraseña vale en todos sus locales
 
         usuario.PasswordHash = passwordHasher.Hash(request.Nueva);
         await SesionesUsuario.RevocarTodasAsync(db, usuario.Id, reloj.GetUtcNow().UtcDateTime, ct);
@@ -201,6 +199,20 @@ internal sealed class UsuarioService(
     }
 
     // ---------- Reglas de seguridad ----------
+
+    /// <summary>
+    /// RN-126: activo y la contraseña son globales (valen en todos los locales de la persona). Si también trabaja en otro
+    /// local además del de la sesión, solo el super admin los cambia (403). Con quien trabaja solo en su local, el
+    /// administrador sí puede.
+    /// </summary>
+    private async Task ExigirSoloDeMiLocalAsync(Usuario usuario, string accion, CancellationToken ct)
+    {
+        if (!actual.EsSuperAdmin
+            && await db.UsuarioLocales.AnyAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId != actual.LocalId, ct))
+        {
+            throw new AccesoDenegadoException($"Esta persona también trabaja en otros locales: solo un super admin puede {accion}.");
+        }
+    }
 
     /// <summary>Null para super admin (ve todo); si no, el local de su sesión.</summary>
     private Guid? Alcance()
