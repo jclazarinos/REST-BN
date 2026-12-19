@@ -85,6 +85,35 @@ public sealed class PedidosController(IMediator mediator) : ControllerBase
         await mediator.Send(new PedirCuentaCommand(id), ct);
 
     /// <summary>
+    /// CU-60: PorCobrar → Abierto (pidieron la cuenta y luego otro plato); vuelve a admitir platos. Dividido o con pagos
+    /// (RN-123), o si no está PorCobrar: 422.
+    /// </summary>
+    [HttpPost("{id:guid}/reabrir")]
+    [Authorize(Policy = Permisos.PedidosCrear)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> Reabrir(Guid id, CancellationToken ct) =>
+        await mediator.Send(new ReabrirPedidoCommand(id), ct);
+
+    /// <summary>
+    /// CU-61: lleva el pedido de Salón (Abierto o PorCobrar) a otra mesa; la anterior queda libre. Para llevar, delivery o
+    /// cerrado: 422. Mesa de otro local: 404; inactiva: 422 (RN-65); ocupada: 409 (RN-64). La misma mesa: 200 sin cambios.
+    /// </summary>
+    [HttpPut("{id:guid}/mesa")]
+    [Authorize(Policy = Permisos.PedidosCrear)]
+    [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-64 (mesa ocupada) o RN-73
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<PedidoDto> CambiarMesa(Guid id, CambiarMesaRequest request, CancellationToken ct) =>
+        await mediator.Send(new CambiarMesaCommand(id, request), ct);
+
+    /// <summary>
     /// CU-21: Abierto o PorCobrar → Cancelado, con motivo obligatorio (400). Cancela los platos no entregados
     /// y libera la mesa. Si ya está Pagado o Cancelado: 422.
     /// </summary>

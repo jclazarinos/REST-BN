@@ -329,4 +329,89 @@ public sealed class PedidoTests
 
         Assert.Throws<ReglaDominioException>(() => p.CambiarEstadoPlato(deOtro.Id, EstadoCocina.Listo, Ahora));
     }
+
+    // ---------- CU-60: reabrir (RN-123) ----------
+
+    [Fact]
+    public void Reabrir_por_cobrar_vuelve_a_abierto_y_admite_platos()
+    {
+        var p = Salon();
+        Plato(p);
+        p.PedirCuenta();
+
+        p.Reabrir();
+
+        Assert.Equal(EstadoPedido.Abierto, p.Estado);
+        Plato(p); // RN-29: vuelve a admitir platos
+        Assert.Equal(2, p.Detalles.Count);
+    }
+
+    [Fact]
+    public void Reabrir_abierto_o_pagado_falla()
+    {
+        var abierto = Salon();
+        Plato(abierto);
+
+        var pagado = Salon();
+        Plato(pagado);
+        pagado.PedirCuenta();
+        pagado.RegistrarPago(null, MetodoPago.Efectivo, pagado.Total(), null, Guid.NewGuid(), Ahora);
+
+        Assert.Throws<ReglaDominioException>(abierto.Reabrir);
+        Assert.Equal(EstadoPedido.Pagado, pagado.Estado);
+        Assert.Throws<ReglaDominioException>(pagado.Reabrir);
+    }
+
+    [Fact]
+    public void Reabrir_con_cuentas_falla()
+    {
+        // RN-123: dividido (aunque sin pagos) no se reabre: hay que deshacer la división.
+        var p = Salon();
+        Plato(p);
+        p.PedirCuenta();
+        p.DividirUnica(Ahora);
+
+        var error = Assert.Throws<ReglaDominioException>(p.Reabrir);
+        Assert.Contains("deshaz la división", error.Message);
+        Assert.Equal(EstadoPedido.PorCobrar, p.Estado);
+    }
+
+    // ---------- CU-61: cambiar de mesa ----------
+
+    [Fact]
+    public void Cambiar_mesa_lleva_el_pedido_a_la_nueva_y_la_misma_no_cambia_nada()
+    {
+        var p = Salon();
+        Plato(p);
+        p.PedirCuenta(); // también con la cuenta pedida
+        var nueva = Guid.NewGuid();
+
+        Assert.True(p.CambiarMesa(nueva));
+        Assert.Equal(nueva, p.MesaId);
+        Assert.False(p.CambiarMesa(nueva));
+    }
+
+    [Fact]
+    public void Cambiar_mesa_de_para_llevar_falla()
+    {
+        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+
+        Assert.Throws<ReglaDominioException>(() => p.CambiarMesa(Guid.NewGuid()));
+        Assert.Null(p.MesaId);
+    }
+
+    [Fact]
+    public void Cambiar_mesa_de_pedido_pagado_o_cancelado_falla()
+    {
+        var pagado = Salon();
+        Plato(pagado);
+        pagado.PedirCuenta();
+        pagado.RegistrarPago(null, MetodoPago.Efectivo, pagado.Total(), null, Guid.NewGuid(), Ahora);
+        var cancelado = Salon();
+        cancelado.Cancelar("Se fueron", Ahora);
+
+        // También a su misma mesa: primero manda el estado.
+        Assert.Throws<ReglaDominioException>(() => pagado.CambiarMesa(pagado.MesaId!.Value));
+        Assert.Throws<ReglaDominioException>(() => cancelado.CambiarMesa(Guid.NewGuid()));
+    }
 }

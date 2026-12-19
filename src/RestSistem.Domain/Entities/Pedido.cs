@@ -175,6 +175,47 @@ public class Pedido : Entidad
     }
 
     /// <summary>
+    /// CU-60: PorCobrar → Abierto (pidieron la cuenta y luego otro plato). RN-123: solo sin cuentas (ni división ni
+    /// pagos), porque las cuentas congelaron un total que Caja ya repartió (RN-85, RN-40).
+    /// </summary>
+    public void Reabrir()
+    {
+        if (Estado != EstadoPedido.PorCobrar)
+        {
+            throw new ReglaDominioException($"Solo se reabre un pedido con la cuenta pedida (este está {Estado}).");
+        }
+
+        ExigirSinDividir("reabrir el pedido");
+        Estado = EstadoPedido.Abierto;
+    }
+
+    /// <summary>
+    /// CU-61: lleva un pedido de Salón Abierto o PorCobrar a otra mesa; la anterior queda libre (RN-25, derivado).
+    /// Que la mesa sea del local, esté activa y libre (RN-65, RN-64) lo valida el command con la BD.
+    /// Devuelve false si ya estaba en esa mesa (no cambia nada).
+    /// </summary>
+    public bool CambiarMesa(Guid mesaId)
+    {
+        if (Tipo != TipoPedido.Salon)
+        {
+            throw new ReglaDominioException("Solo un pedido de salón tiene mesa.");
+        }
+
+        if (Estado is not (EstadoPedido.Abierto or EstadoPedido.PorCobrar))
+        {
+            throw new ReglaDominioException($"Solo se cambia de mesa un pedido abierto o con la cuenta pedida (este está {Estado}).");
+        }
+
+        if (MesaId == mesaId)
+        {
+            return false;
+        }
+
+        MesaId = mesaId;
+        return true;
+    }
+
+    /// <summary>
     /// RN-69: cancela el pedido y sus platos aún no entregados; la mesa queda libre porque ya no está activo.
     /// RN-30: el motivo es obligatorio.
     /// </summary>
