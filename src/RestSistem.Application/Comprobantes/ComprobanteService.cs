@@ -82,8 +82,17 @@ internal sealed class ComprobanteService(
         // RN-93: ANTES de la transacción del correlativo (un servicio externo nunca va dentro de ella).
         var cliente = await CompletarClienteAsync(tipo, request, ct);
 
+        // RN-127: quién emite y dónde, tal como están ahora (también antes del correlativo: la transacción solo numera).
+        var emisor = await db.Empresas.AsNoTracking()
+            .Select(e => new DatosEmisor(e.Ruc, e.RazonSocial, e.NombreComercial, e.DomicilioFiscal))
+            .FirstOrDefaultAsync(ct);
+        var establecimiento = await db.Locales.AsNoTracking().Where(l => l.Id == localId)
+            .Select(l => new DatosEstablecimiento(l.Direccion, l.CodigoSunat))
+            .FirstAsync(ct);
+
         var comprobante = await numerador.EmitirAsync(localId, tipo,
-                (serie, correlativo) => Comprobante.Emitir(localId, cuenta.Id, tipo, serie, correlativo, cliente, lineas, cuenta.Monto),
+                (serie, correlativo) => Comprobante.Emitir(
+                    localId, cuenta.Id, tipo, serie, correlativo, cliente, lineas, cuenta.Monto, emisor, establecimiento),
                 ct)
             ?? throw new ReglaNegocioException($"El local no tiene una serie de {tipo} configurada.");
 
@@ -147,6 +156,10 @@ internal sealed class ComprobanteService(
                 c.EnlacePdf,
                 c.Hash,
                 c.CreadoEn,
+                c.EmisorRuc == null
+                    ? null
+                    : new EmisorDto(c.EmisorRuc, c.EmisorRazonSocial!, c.EmisorNombreComercial, c.EmisorDomicilioFiscal!,
+                        c.EstablecimientoDireccion, c.EstablecimientoCodigo),
                 c.Detalles.OrderBy(d => d.CreadoEn).ThenBy(d => d.Id)
                     .Select(d => new LineaComprobanteDto(d.Descripcion, d.Cantidad, d.PrecioUnitario, d.Total)).ToList(),
                 c.Envios.OrderBy(e => e.Intento)

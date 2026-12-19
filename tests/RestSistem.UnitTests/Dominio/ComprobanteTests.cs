@@ -23,6 +23,34 @@ public sealed class ComprobanteTests
     private static ResultadoEnvio Respuesta(EstadoSunat? estado) =>
         new(estado, estado is null ? null : "0", "msg", "{}", estado is null ? null : "{}", "https://pdf", "hash");
 
+    // ---------- Emisor (RN-127) ----------
+
+    [Fact]
+    public void Emitir_copia_el_emisor()
+    {
+        var c = Comprobante.Emitir(Guid.NewGuid(), Guid.NewGuid(), TipoComprobante.Boleta, "B001", 1, DatosCliente.Varios,
+            [new LineaComprobante("Por consumo", 1, 50m)], 50m,
+            new DatosEmisor(" 20131312955 ", "Restaurantes del Sur SAC", "  ", "Av. Arequipa 100, Lima"),
+            new DatosEstablecimiento("Jr. Unión 200, Lima", "0001"));
+
+        Assert.Equal("20131312955", c.EmisorRuc);
+        Assert.Equal("Restaurantes del Sur SAC", c.EmisorRazonSocial);
+        Assert.Null(c.EmisorNombreComercial); // en blanco = sin nombre comercial
+        Assert.Equal("Av. Arequipa 100, Lima", c.EmisorDomicilioFiscal);
+        Assert.Equal("Jr. Unión 200, Lima", c.EstablecimientoDireccion);
+        Assert.Equal("0001", c.EstablecimientoCodigo);
+    }
+
+    [Fact]
+    public void Sin_empresa_el_emisor_queda_vacio()
+    {
+        var c = Emitir(TipoComprobante.Boleta, 50m);
+
+        Assert.Null(c.EmisorRuc);
+        Assert.Null(c.EmisorRazonSocial);
+        Assert.Null(c.EstablecimientoDireccion);
+    }
+
     // ---------- IGV y líneas (RN-38, RN-91) ----------
 
     [Fact]

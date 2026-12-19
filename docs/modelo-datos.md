@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v4.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v4.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base; v4.2 del 2026-12-19: `empresa` emisora única y emisor congelado en `comprobantes`, ver §4). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -8,7 +8,7 @@ Todas las tablas tienen `id uuid PK` (Guid v7), `creado_en timestamptz` y `actua
 Nombres en `snake_case`. Enums guardados como `varchar`. Dinero siempre en `numeric(10,2)`.
 ✅ = ya existe · 🆕 = fase 1 · 🔮 = fase 2
 
-## Mapa por módulos (24 tablas en fase 1 + 4 en fase 2)
+## Mapa por módulos (25 tablas en fase 1 + 4 en fase 2)
 
 ```
 ACCESO            CARTA                 SALÓN Y PEDIDOS            CAJA Y COMPROBANTES          SERVICIOS EXTERNOS
@@ -20,6 +20,7 @@ roles                                   contadores_pedido          pagos        
 permisos                                entregas                   series_comprobante           clientes, promociones,
 rol_permisos                                                       comprobantes                 promocion_locales,
 usuario_locales                                                    comprobante_detalles         reservas
+                                                                   empresa (v4.2)
 ```
 
 ## Diagrama de relaciones
@@ -284,6 +285,19 @@ monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferenci
 - **Con pagos, el pedido no se cancela** (422) y los pagos no se anulan en esta fase.
 - CHECKs: `cuentas.monto >= 0`, `cuenta_items.cantidad > 0`, `pagos.monto > 0`. `cuenta_items.pedido_detalle_id` Restrict; `pagos.cuenta_id` y `pagos.turno_caja_id` Restrict.
 
+### 🆕 `empresa`: la empresa que emite (v4.2, una sola fila)
+| Columna | Tipo | Regla |
+|---|---|---|
+| ruc | varchar(11) | 11 dígitos con su verificador (RN-92; CHECK `ck_empresa_ruc` de forma) |
+| razon_social | varchar(200) | |
+| nombre_comercial | varchar(100) NULL | el nombre del restaurante si difiere de la razón social |
+| domicilio_fiscal | varchar(250) | |
+
+- **Una sola empresa** (RN-128): un RUC emite para todas las sedes (las series siguen por local). `PUT /api/empresa` la crea
+  la primera vez y después la actualiza; la BD lo garantiza con el índice único `ux_empresa_unica ON empresa ((true))`,
+  escrito a mano en la migración `AgregarEmpresaYEmisorEnComprobantes`. La configuran los dueños (`locales.gestionar`).
+- La dirección del establecimiento y su código de anexo SUNAT siguen en `locales` (`direccion`, `codigo_sunat`).
+
 ### 🆕 `series_comprobante`
 local_id FK · tipo (`NotaVenta`/`Boleta`/`Factura`) · serie varchar(4) **única** (`NV01`, `B001`, `F001`) ·
 ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNING`).
@@ -299,6 +313,8 @@ ultimo_correlativo int (se incrementa de forma atómica con `UPDATE … RETURNIN
 | cliente_num_doc | varchar(15) NULL | RUC obligatorio en una Factura (CHECK) |
 | cliente_nombre | varchar(200) NULL | autocompletado desde `documentos_consultados` |
 | cliente_direccion | varchar(250) NULL | |
+| emisor_ruc / emisor_razon_social / emisor_nombre_comercial / emisor_domicilio_fiscal | varchar(11/200/100/250) NULL | ⭐ v4.2: copia de `empresa` al emitir (RN-127) |
+| establecimiento_direccion / establecimiento_codigo | varchar(250/4) NULL | ⭐ v4.2: copia de `locales.direccion` y `codigo_sunat` al emitir |
 | op_gravada / igv / total | numeric(10,2) | ⭐ snapshot (los precios de carta incluyen IGV) |
 | estado | varchar(20) | `Emitido` / `Anulado` |
 | motivo_anulacion | varchar(200) NULL | |
@@ -317,6 +333,11 @@ Las notas de venta pueden repetirse (reimpresión).
 - **SUNAT:** el comprobante se guarda ANTES de llamar al proveedor; sin respuesta queda `Pendiente` y se reenvía; un `Rechazado` se anula y se emite otro. Anular una boleta o factura aceptada comunica la baja. Implementación actual: `FacturacionFalsa` (`Sunat:Proveedor = Falso`, `Sunat:Entorno = Beta`).
 - CHECKs: `ck_comprobantes_factura_ruc`, `ck_comprobantes_montos` (≥ 0), `ck_comprobantes_motivo_anulacion`; `comprobante_detalles.cantidad > 0`. `local_id` y `cuenta_id` Restrict; detalles y envíos Cascade. Índice `(local_id, creado_en)`.
 - `enlace_pdf` varchar(500), `hash` varchar(100). `cliente_id` llega en 🔮 fase 2.
+- 🆕 v4.2 (2026-12-19, migración `AgregarEmpresaYEmisorEnComprobantes`): **emisor congelado** (RN-127). Al emitir, el
+  comprobante copia los datos de `empresa` y del local (establecimiento), leídos antes de la transacción del correlativo.
+  Reimprimir muestra lo que se envió a SUNAT aunque la empresa o el local cambien después. Sin empresa configurada se emite
+  igual y las columnas quedan NULL (también en los comprobantes anteriores a v4.2). `GET /api/pedidos/{id}/cuentas` lista,
+  por cuenta, sus comprobantes vigentes (`Emitido`) para no ofrecer emitir otra boleta o factura (RN-45).
 
 ### 🆕 `comprobante_detalles`
 comprobante_id FK (Cascade) · descripcion varchar(200) · cantidad int · precio_unitario · total. Es una **copia**: no cambia aunque cambie la carta.

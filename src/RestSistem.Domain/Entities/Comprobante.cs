@@ -10,6 +10,12 @@ public sealed record DatosCliente(TipoDocumentoCliente Tipo, string? NumDoc, str
     public static readonly DatosCliente Varios = new(TipoDocumentoCliente.Ninguno, null, null, null);
 }
 
+/// <summary>RN-127: la empresa que emite (copiada al emitir). Null si aún no se configuró (RN-128).</summary>
+public sealed record DatosEmisor(string Ruc, string RazonSocial, string? NombreComercial, string DomicilioFiscal);
+
+/// <summary>RN-127: el local donde se emite (dirección y código de anexo SUNAT), copiado al emitir.</summary>
+public sealed record DatosEstablecimiento(string Direccion, string? Codigo);
+
 /// <summary>Una línea a copiar en el comprobante (RN-91). Total = cantidad × precio.</summary>
 public sealed record LineaComprobante(string Descripcion, int Cantidad, decimal PrecioUnitario);
 
@@ -56,9 +62,11 @@ public class Comprobante : Entidad
     /// RN-91: las líneas son una copia; si suman más que el total (descuento), la diferencia es un descuento global
     /// (nunca una línea negativa). RN-38: op_gravada = total ÷ 1.18 redondeado; igv = total − op_gravada.
     /// RN-46 (factura con RUC) y RN-88 (boleta de S/ 700 o más identificada). El correlativo ya viene tomado (RN-47).
+    /// RN-127: copia el emisor y el establecimiento tal como están al emitir (el comprobante es inmutable, RN-48).
     /// </summary>
     public static Comprobante Emitir(Guid localId, Guid cuentaId, TipoComprobante tipo, string serie, int correlativo,
-        DatosCliente cliente, IReadOnlyList<LineaComprobante> lineas, decimal total)
+        DatosCliente cliente, IReadOnlyList<LineaComprobante> lineas, decimal total,
+        DatosEmisor? emisor = null, DatosEstablecimiento? establecimiento = null)
     {
         if (lineas.Count == 0)
         {
@@ -83,6 +91,12 @@ public class Comprobante : Entidad
             ClienteNumDoc = Limpio(cliente.NumDoc),
             ClienteNombre = Limpio(cliente.Nombre),
             ClienteDireccion = Limpio(cliente.Direccion),
+            EmisorRuc = Limpio(emisor?.Ruc),
+            EmisorRazonSocial = Limpio(emisor?.RazonSocial),
+            EmisorNombreComercial = Limpio(emisor?.NombreComercial),
+            EmisorDomicilioFiscal = Limpio(emisor?.DomicilioFiscal),
+            EstablecimientoDireccion = Limpio(establecimiento?.Direccion),
+            EstablecimientoCodigo = Limpio(establecimiento?.Codigo),
             Total = total,
             OpGravada = decimal.Round(total / (1 + TasaIgv), 2, MidpointRounding.AwayFromZero),
             EstadoSunat = tipo == TipoComprobante.NotaVenta ? null : Entities.EstadoSunat.Pendiente,
@@ -124,6 +138,21 @@ public class Comprobante : Entidad
     public string? ClienteNombre { get; private set; }
 
     public string? ClienteDireccion { get; private set; }
+
+    /// <summary>RN-127: copia del RUC de la empresa al emitir. Null: emitido sin empresa configurada (o antes de RN-127).</summary>
+    public string? EmisorRuc { get; private set; }
+
+    public string? EmisorRazonSocial { get; private set; }
+
+    public string? EmisorNombreComercial { get; private set; }
+
+    public string? EmisorDomicilioFiscal { get; private set; }
+
+    /// <summary>RN-127: copia de la dirección del local (establecimiento) al emitir.</summary>
+    public string? EstablecimientoDireccion { get; private set; }
+
+    /// <summary>RN-127: copia del código de anexo SUNAT del local al emitir.</summary>
+    public string? EstablecimientoCodigo { get; private set; }
 
     /// <summary>RN-91: descuento global = suma de las líneas − total.</summary>
     public decimal Descuento { get; private set; }
