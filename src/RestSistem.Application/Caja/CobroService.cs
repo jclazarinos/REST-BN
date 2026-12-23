@@ -203,7 +203,8 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
     /// <summary>
     /// Total con la misma fórmula que PedidoProyecciones (RN-31); pagado y saldos sumados en la BD, solo con pagos
     /// vigentes (RN-125: un anulado aparece en la lista, pero no suma). Los comprobantes vigentes de cada cuenta salen
-    /// en la misma consulta (CU-47): el comprobante referencia la cuenta por id (RN-48).
+    /// en la misma consulta (CU-47): el comprobante referencia la cuenta por id (RN-48). Si el turno de cada pago sigue
+    /// abierto (RN-133) también: una subconsulta por pago dentro del mismo SQL, sin ida y vuelta extra.
     /// </summary>
     private IQueryable<CuentasDelPedidoDto> Proyectar(IQueryable<Pedido> pedidos) =>
         pedidos.AsNoTracking().Select(p => new CuentasDelPedidoDto(
@@ -225,7 +226,10 @@ internal sealed class CobroService(IAppDbContext db, IUsuarioActual actual, Time
                     c.Estado,
                     c.Items.Select(i => new CuentaItemDto(i.PedidoDetalleId, i.PedidoDetalle.Producto.Nombre, i.Cantidad)).ToList(),
                     c.Pagos.OrderBy(x => x.CreadoEn)
-                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId, x.CreadoEn,
+                        .Select(x => new PagoDto(x.Id, x.Metodo, x.Monto, x.Referencia, x.TurnoCajaId,
+                            // RN-133: CerradoEn y no EstaAbierto, que es C# y EF no lo traduce a SQL.
+                            db.TurnosCaja.Any(t => t.Id == x.TurnoCajaId && t.CerradoEn == null),
+                            x.CreadoEn,
                             x.AnuladoEn, x.MotivoAnulacion,
                             db.AjustesCaja.Where(a => a.PagoId == x.Id)
                                 .Select(a => new AjusteDto(a.Id, a.PagoId, a.TurnoCajaId, a.MetodoOrigen, a.MetodoDestino, a.Monto,
