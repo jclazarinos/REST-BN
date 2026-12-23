@@ -73,6 +73,8 @@ internal sealed class CocinaService(IAppDbContext db, IUsuarioActual actual, Tim
             d.Pedido.Numero,
             d.Pedido.Tipo,
             d.Pedido.Mesa != null ? d.Pedido.Mesa.Numero : null,
+            d.Pedido.MeseroId,
+            d.Pedido.Mesero.Nombre,
             d.ProductoId,
             d.Producto.Nombre,
             d.Cantidad,
