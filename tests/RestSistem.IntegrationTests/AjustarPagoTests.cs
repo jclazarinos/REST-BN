@@ -161,6 +161,45 @@ public sealed class AjustarPagoTests(ApiFactory api)
         Assert.Equal(delAdmin.Id, cuentas.Cuentas[0].Pagos[0].Ajuste!.TurnoCajaId);
     }
 
+    // ---------- RN-133: el pago dice si su turno sigue abierto ----------
+
+    [Fact]
+    public async Task Cuentas_marcan_turnoAbierto_true_con_el_turno_abierto_y_false_tras_cerrarlo()
+    {
+        var e = await PrepararAsync();
+        await AbrirTurnoAsync(e.CajeroAyer);
+        var (pedidoId, _) = await PagarLomoAsync(e, e.CajeroAyer);
+        var url = $"/api/pedidos/{pedidoId}/cuentas";
+
+        var abierto = (await e.Admin.GetFromJsonAsync<CuentasDelPedidoDto>(url, Json.Opciones))!;
+        Assert.True(Assert.Single(abierto.Cuentas[0].Pagos).TurnoAbierto);
+
+        await CerrarTurnoAsync(e.CajeroAyer, 160m);
+        await AbrirTurnoAsync(e.CajeroHoy); // otro turno abierto en el local no cambia el del pago
+
+        var cerrado = (await e.Admin.GetFromJsonAsync<CuentasDelPedidoDto>(url, Json.Opciones))!;
+        Assert.False(Assert.Single(cerrado.Cuentas[0].Pagos).TurnoAbierto);
+    }
+
+    [Fact]
+    public async Task Anular_y_ajustar_responden_turnoAbierto_en_sus_pagos()
+    {
+        var e = await PrepararAsync();
+        var p = await PagoDeTurnoCerradoAsync(e);
+
+        // Ajustar es para un pago de turno cerrado: la respuesta lo dice.
+        var ajustado = await AjustarOkAsync(e.Admin, p.PedidoId, p.PagoId, Cuerpo(p.TurnoHoy));
+        Assert.False(Assert.Single(ajustado.Cuentas[0].Pagos).TurnoAbierto);
+
+        // Anular es para un pago de turno abierto (el de hoy).
+        var (pedidoId, pagoId) = await PagarLomoAsync(e, e.CajeroHoy);
+        var resp = await e.Admin.PostAsJsonAsync($"/api/pedidos/{pedidoId}/pagos/{pagoId}/anular", new { motivo = Motivo }, Json.Opciones);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var anulado = Assert.Single((await resp.Content.ReadFromJsonAsync<CuentasDelPedidoDto>(Json.Opciones))!.Cuentas[0].Pagos);
+        Assert.NotNull(anulado.AnuladoEn);
+        Assert.True(anulado.TurnoAbierto);
+    }
+
     // ---------- RN-129 y RN-131: 422 ----------
 
     [Fact]
