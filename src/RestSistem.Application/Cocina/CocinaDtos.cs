@@ -7,6 +7,8 @@ namespace RestSistem.Application.Cocina;
 /// <summary>
 /// Un plato visto desde la cocina o el pase: qué preparar (producto, cantidad, nota) y para quién
 /// (#pedido del día, mesa o "Para llevar"). Los tiempos sirven para ver cuánto lleva esperando.
+/// MeseroId y Mesero (RN-134): de quién es el pedido. El pase muestra todo el local, pero sin pedidos.ver_todos solo se
+/// entrega lo propio (RN-32); es informativo: quien decide sigue siendo el backend al entregar (CU-43, 404).
 /// </summary>
 public sealed record PlatoCocinaDto(
     Guid Id,
@@ -14,6 +16,8 @@ public sealed record PlatoCocinaDto(
     int PedidoNumero,
     TipoPedido Tipo,
     int? MesaNumero,
+    Guid MeseroId,
+    string Mesero,
     Guid ProductoId,
     string Producto,
     int Cantidad,

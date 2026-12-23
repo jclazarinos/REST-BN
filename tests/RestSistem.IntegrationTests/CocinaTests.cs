@@ -119,6 +119,48 @@ public sealed class CocinaTests(ApiFactory api)
         Assert.Equal(PlatoDe(pedido, e.Gaseosa), Assert.Single(pase).Id);
     }
 
+    // ---------- RN-134: el plato dice de qué mesero es ----------
+
+    [Fact]
+    public async Task Cola_y_pase_dicen_de_que_mesero_es_cada_plato()
+    {
+        // El pase muestra los platos de todo el local, pero cada mesero solo entrega los suyos (RN-32).
+        var e = await PrepararAsync();
+        var otroMesero = await PersonalDeAsync("Mesero", e.LocalId);
+        var mio = await ParaLlevarAsync(e.Mesero, e.Plato, e.Gaseosa);
+        var ajeno = await ParaLlevarAsync(otroMesero, e.Plato, e.Gaseosa);
+        Assert.NotEqual(mio.MeseroId, ajeno.MeseroId);
+
+        var cola = await ListarAsync(e.Cocinero);
+        var pase = await ListarAsync(e.Mesero, "?estado=Listo");
+
+        foreach (var platos in new[] { cola, pase })
+        {
+            Assert.Equal(2, platos.Count);
+            foreach (var pedido in new[] { mio, ajeno })
+            {
+                var plato = platos.Single(p => p.PedidoId == pedido.Id);
+                Assert.Equal(pedido.MeseroId, plato.MeseroId);
+                Assert.Equal(pedido.Mesero, plato.Mesero);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Avanzar_plato_responde_con_su_mesero()
+    {
+        // El mesero del pedido, no el cocinero que lo avanza.
+        var e = await PrepararAsync();
+        var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
+
+        var resp = await MarcarAsync(e.Cocinero, PlatoDe(pedido, e.Plato), "EnPreparacion");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var plato = (await resp.Content.ReadFromJsonAsync<PlatoCocinaDto>(Json.Opciones))!;
+
+        Assert.Equal(pedido.MeseroId, plato.MeseroId);
+        Assert.Equal(pedido.Mesero, plato.Mesero);
+    }
+
     [Fact]
     public async Task Cola_excluye_cancelados_y_otros_locales()
     {
