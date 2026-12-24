@@ -376,6 +376,45 @@ public sealed class PedidoTests
         Assert.Equal(EstadoPedido.PorCobrar, p.Estado);
     }
 
+    /// <summary>Las acciones que congela una cuenta (RN-85, RN-123): comparten el motivo del rechazo.</summary>
+    public static TheoryData<string, Action<Pedido>> AccionesCongeladas => new()
+    {
+        { "reabrir el pedido", p => p.Reabrir() },
+        { "quitar platos", p => p.CancelarDetalle(p.Detalles.First().Id, "Error") },
+        { "cambiar el descuento", p => p.AplicarDescuento(1m) },
+    };
+
+    [Theory]
+    [MemberData(nameof(AccionesCongeladas))]
+    public void Con_pagos_el_motivo_no_pide_deshacer_la_division(string accion, Action<Pedido> actuar)
+    {
+        // Sin dividir, el primer pago crea la cuenta única (RN-39): no hay división que deshacer.
+        var p = Salon();
+        Plato(p);
+        p.PedirCuenta();
+        p.RegistrarPago(null, MetodoPago.Efectivo, 1m, null, Guid.NewGuid(), Ahora);
+
+        var error = Assert.Throws<ReglaDominioException>(() => actuar(p));
+
+        Assert.Equal($"El pedido ya tiene pagos: no se puede {accion}.", error.Message);
+        Assert.Equal(EstadoPedido.PorCobrar, p.Estado);
+    }
+
+    [Theory]
+    [MemberData(nameof(AccionesCongeladas))]
+    public void Con_pagos_anulados_el_motivo_lo_dice(string accion, Action<Pedido> actuar)
+    {
+        var p = Salon();
+        Plato(p);
+        p.PedirCuenta();
+        var pago = p.RegistrarPago(null, MetodoPago.Efectivo, 1m, null, Guid.NewGuid(), Ahora);
+        p.AnularPago(pago.Id, Guid.NewGuid(), "Error", turnoDelPagoAbierto: true, cuentaConComprobanteVigente: false, Ahora);
+
+        var error = Assert.Throws<ReglaDominioException>(() => actuar(p));
+
+        Assert.StartsWith($"El pedido tiene pagos anulados: ya no se puede {accion}", error.Message);
+    }
+
     // ---------- CU-61: cambiar de mesa ----------
 
     [Fact]
