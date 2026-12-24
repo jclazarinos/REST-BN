@@ -99,6 +99,25 @@ public class Promocion : Entidad
     }
 
     /// <summary>
+    /// RN-141: apagada gana a vencida, y vencida a programada. El primer y el último día cuentan (como en RN-55).
+    /// Estático para que las lecturas lo usen sin cargar la entidad.
+    /// </summary>
+    public static SituacionPromocion Situacion(bool activa, DateOnly desde, DateOnly? hasta, DateOnly hoy)
+    {
+        if (!activa)
+        {
+            return SituacionPromocion.Inactiva;
+        }
+
+        if (hasta < hoy)
+        {
+            return SituacionPromocion.Vencida;
+        }
+
+        return desde > hoy ? SituacionPromocion.Programada : SituacionPromocion.Vigente;
+    }
+
+    /// <summary>
     /// RN-55: por qué NO se puede aplicar a un pedido de esa sede, hoy (Lima) y con ese cliente; null si se puede.
     /// tipoCliente es el del cliente asociado al pedido (null: sin cliente).
     /// </summary>

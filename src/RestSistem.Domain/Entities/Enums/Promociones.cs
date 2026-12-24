@@ -9,6 +9,15 @@ public enum TipoDescuento
     MontoFijo,
 }
 
+/// <summary>RN-141. Se calcula con la fecha de Lima; no se guarda en la BD.</summary>
+public enum SituacionPromocion
+{
+    Vigente,
+    Programada,
+    Vencida,
+    Inactiva,
+}
+
 /// <summary>RN-55. Clientes: cualquier cliente registrado (incluidos colaboradores). Colaboradores: solo ellos.</summary>
 public enum PublicoPromocion
 {

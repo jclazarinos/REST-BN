@@ -79,6 +79,23 @@ public sealed class PromocionTests
         Assert.Same(queSigue, promo.Locales.Single(l => l.LocalId == Sede));
     }
 
+    // ---------- Situación (RN-141) ----------
+
+    [Theory]
+    [InlineData(true, 0, 0, SituacionPromocion.Vigente)]       // el primer y el último día cuentan
+    [InlineData(true, -5, null, SituacionPromocion.Vigente)]   // sin fin no vence
+    [InlineData(true, 1, null, SituacionPromocion.Programada)]
+    [InlineData(true, -5, -1, SituacionPromocion.Vencida)]
+    [InlineData(false, -5, -1, SituacionPromocion.Inactiva)]   // apagada gana a vencida
+    [InlineData(false, 1, 5, SituacionPromocion.Inactiva)]     // y a programada
+    [InlineData(false, 0, null, SituacionPromocion.Inactiva)]
+    public void Situacion_segun_el_dia_de_Lima(bool activa, int desde, int? hasta, SituacionPromocion esperada)
+    {
+        DateOnly? fin = hasta is { } dias ? Hoy.AddDays(dias) : null;
+
+        Assert.Equal(esperada, Promocion.Situacion(activa, Hoy.AddDays(desde), fin, Hoy));
+    }
+
     // ---------- Cuándo aplica (RN-55) ----------
 
     [Fact]

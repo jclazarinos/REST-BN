@@ -17,7 +17,7 @@ namespace RestSistem.Api.Controllers;
 [Produces("application/json")]
 public sealed class PromocionesController(IPromocionService promociones) : ControllerBase
 {
-    /// <summary>Filtros: buscar (nombre), localId, activa y vigentesHoy (fecha de Lima).</summary>
+    /// <summary>Filtros: buscar (nombre), localId, activa, vigentesHoy y situacion (RN-141, fecha de Lima).</summary>
     [HttpGet]
     [ProducesResponseType<ResultadoPaginado<PromocionDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

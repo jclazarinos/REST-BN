@@ -50,6 +50,19 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
             q = q.Where(p => p.Activa && p.VigenteDesde <= hoy && (p.VigenteHasta == null || p.VigenteHasta >= hoy));
         }
 
+        if (query.Situacion is { } situacion)
+        {
+            // RN-141, la misma regla que Promocion.Situacion, traducida a SQL.
+            var hoy = reloj.HoyEnLima();
+            q = situacion switch
+            {
+                SituacionPromocion.Inactiva => q.Where(p => !p.Activa),
+                SituacionPromocion.Vencida => q.Where(p => p.Activa && p.VigenteHasta < hoy),
+                SituacionPromocion.Programada => q.Where(p => p.Activa && p.VigenteDesde > hoy),
+                _ => q.Where(p => p.Activa && p.VigenteDesde <= hoy && (p.VigenteHasta == null || p.VigenteHasta >= hoy)),
+            };
+        }
+
         return await Proyectar(q.OrderByDescending(p => p.VigenteDesde).ThenBy(p => p.Nombre).ThenBy(p => p.Id))
             .PaginarAsync(query, ct);
     }
@@ -106,8 +119,10 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
         }
     }
 
-    private static IQueryable<PromocionDto> Proyectar(IQueryable<Promocion> promociones) =>
-        promociones.AsNoTracking().Select(p => new PromocionDto(
+    private IQueryable<PromocionDto> Proyectar(IQueryable<Promocion> promociones)
+    {
+        var hoy = reloj.HoyEnLima();
+        return promociones.AsNoTracking().Select(p => new PromocionDto(
             p.Id,
             p.Nombre,
             p.Descripcion,
@@ -117,6 +132,9 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
             p.VigenteHasta,
             p.DirigidaA,
             p.Activa,
+            Promocion.Situacion(p.Activa, p.VigenteDesde, p.VigenteHasta, hoy),
+            db.Pedidos.Any(x => x.PromocionId == p.Id),
             p.Locales.OrderBy(l => l.Local.Nombre).Select(l => new SedePromocionDto(l.LocalId, l.Local.Nombre)).ToList(),
             p.CreadoEn));
+    }
 }
