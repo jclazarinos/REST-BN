@@ -35,12 +35,16 @@ public sealed class LocalesController(ILocalService locales) : ControllerBase
         return CreatedAtRoute(nameof(ObtenerLocal), new { id = creado.Id }, creado);
     }
 
-    /// <summary>Actualiza todos los datos del local. Para "cerrarlo", envía activo: false (no hay borrado).</summary>
+    /// <summary>
+    /// Actualiza todos los datos del local. Para "cerrarlo", envía activo: false (no hay borrado): 422 si es el único
+    /// activo o si tiene turnos de caja o pedidos abiertos (RN-136).
+    /// </summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<LocalDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<LocalDto> Actualizar(Guid id, GuardarLocalRequest request, CancellationToken ct) =>
         await locales.ActualizarAsync(id, request, ct);
 }
