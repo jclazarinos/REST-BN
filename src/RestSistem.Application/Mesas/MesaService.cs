@@ -19,7 +19,7 @@ public interface IMesaService
 /// Mesas del local de la sesión (CU-15, CU-16). Todo se filtra por ese local (RN-23): una mesa de otra sede
 /// responde 404, como si no existiera. No hay borrado: una mesa con historia se desactiva.
 /// </summary>
-internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMesaService
+internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeProvider reloj) : IMesaService
 {
     public async Task<IReadOnlyList<MesaDto>> ListarAsync(ListarMesasQuery query, CancellationToken ct)
     {
@@ -55,9 +55,37 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual) : IMe
         var localId = LocalDeLaSesion();
         var mesa = await db.Mesas.FirstOrDefaultAsync(m => m.Id == id && m.LocalId == localId, ct)
             ?? throw new NoEncontradoException("Mesa", id);
+        if (mesa.Activa && !request.Activa)
+        {
+            await ExigirSinUsoAsync(mesa, ct);
+        }
+
         await AplicarAsync(mesa, request, ct);
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(mesa.Id, ct);
+    }
+
+    /// <summary>
+    /// RN-138: una mesa inactiva sale del plano. Con un pedido activo se lo llevaría consigo, y una reserva vigente se
+    /// quedaría sin mesa al llegar el cliente.
+    /// </summary>
+    private async Task ExigirSinUsoAsync(Mesa mesa, CancellationToken ct)
+    {
+        if (await db.Pedidos.AnyAsync(
+            p => p.MesaId == mesa.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar), ct))
+        {
+            throw new ReglaNegocioException($"No puedes desactivar la mesa {mesa.Numero}: tiene un pedido sin cerrar.");
+        }
+
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var reservas = await db.Reservas.CountAsync(
+            r => r.MesaId == mesa.Id && r.Fin > ahora
+                && (r.Estado == EstadoReserva.Pendiente || r.Estado == EstadoReserva.Confirmada), ct);
+        if (reservas > 0)
+        {
+            throw new ReglaNegocioException(
+                $"No puedes desactivar la mesa {mesa.Numero}: tiene {(reservas == 1 ? "1 reserva" : $"{reservas} reservas")} por atender. Pásalas a otra mesa o cancélalas.");
+        }
     }
 
     private Guid LocalDeLaSesion() =>

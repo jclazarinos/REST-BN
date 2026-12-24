@@ -14,6 +14,7 @@ namespace RestSistem.IntegrationTests;
 /// <summary>
 /// CU-08 Gestionar personal · CU-09 Asignar o quitar local y rol · RN-06 (super admin) · RN-07 (anti-escalada) ·
 /// RN-08 (alcance) · RN-09 (no a sí mismo) · RN-12 (email único) · RN-13 (local y rol juntos) · RN-15 (local inactivo).
+/// CU-66 (roles que puedo asignar) · RN-139 (caja abierta).
 /// El "Administrador de local" de estos tests tiene su sesión en el local principal.
 /// </summary>
 [Collection(ApiCollection.Nombre)]
@@ -437,5 +438,135 @@ public sealed class UsuariosTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, crear.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, restablecer.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, cambiar.StatusCode);
+    }
+
+    // ---------- CU-66: roles que puedo asignar, y el rol en el listado ----------
+
+    private static async Task<List<RolAsignableDto>> RolesAsignablesAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<RolAsignableDto>>($"{Ruta}/roles-asignables", Json.Opciones))!;
+
+    [Fact]
+    public async Task Roles_asignables_solo_los_que_puede_dar()
+    {
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var crear = await superAdmin.PostAsJsonAsync("/api/roles",
+            new { nombre = Json.Unico("Gerente"), permisos = new[] { Permisos.PedidosCrear, Permisos.LocalesGestionar } });
+        var gerente = (await crear.Content.ReadFromJsonAsync<RolDto>(Json.Opciones))!;
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+
+        var mios = await RolesAsignablesAsync(adminLocal);
+        var deSuperAdmin = await RolesAsignablesAsync(superAdmin);
+
+        Assert.DoesNotContain(mios, r => r.Id == gerente.Id); // pide locales.gestionar, que no tiene
+        Assert.Contains(deSuperAdmin, r => r.Id == gerente.Id);
+        foreach (var rol in (string[])["Administrador de local", "Cajero", "Cocinero", "Mesero"])
+        {
+            Assert.Contains(mios, r => r.Nombre == rol);
+        }
+
+        // Lo que ofrece es justo lo que el alta acepta.
+        var alta = await adminLocal.PostAsJsonAsync(Ruta, Nuevo(Email(), rolId: mios[0].Id));
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Roles_asignables_sin_permiso_403()
+    {
+        var mesero = await api.CrearClientePersonalAsync("Mesero");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await mesero.GetAsync($"{Ruta}/roles-asignables")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().GetAsync($"{Ruta}/roles-asignables")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Listar_trae_el_rol_solo_del_local_de_la_sesion()
+    {
+        var principal = await api.LocalPrincipalIdAsync();
+        var email = await api.CrearPersonalAsync("Mesero", principal, await api.CrearLocalAsync());
+        var ruta = $"{Ruta}?buscar={Uri.EscapeDataString(email)}";
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+
+        var paraAdmin = await adminLocal.GetFromJsonAsync<ResultadoPaginado<UsuarioDetalleDto>>(ruta, Json.Opciones);
+        var paraSuperAdmin = await superAdmin.GetFromJsonAsync<ResultadoPaginado<UsuarioDetalleDto>>(ruta, Json.Opciones);
+
+        var asignacion = Assert.Single(Assert.Single(paraAdmin!.Items).Locales); // no revela dónde más trabaja (RN-08)
+        Assert.Equal(principal, asignacion.LocalId);
+        Assert.Equal("Mesero", asignacion.Rol);
+        Assert.Equal(2, Assert.Single(paraSuperAdmin!.Items).Locales.Count);
+    }
+
+    // ---------- RN-139: con la caja abierta no se retira a nadie ----------
+
+    /// <summary>Un cajero con su turno abierto en un local nuevo, y el administrador de ese local.</summary>
+    private async Task<(HttpClient Admin, HttpClient Cajero, Guid CajeroId, Guid LocalId)> CajeroConCajaAbiertaAsync()
+    {
+        var localId = await api.CrearLocalAsync();
+        var admin = await api.CrearClienteAutenticadoAsync(
+            await api.CrearPersonalAsync("Administrador de local", localId), ApiFactory.PasswordPersonal);
+        var email = await api.CrearPersonalAsync("Cajero", localId);
+        var cajero = await api.CrearClienteAutenticadoAsync(email, ApiFactory.PasswordPersonal);
+        (await cajero.PostAsJsonAsync("/api/caja/turnos", new { montoInicial = 50m })).EnsureSuccessStatusCode();
+        return (admin, cajero, await UsuarioIdAsync(email), localId);
+    }
+
+    private static async Task CerrarCajaAsync(HttpClient cajero) =>
+        (await cajero.PostAsJsonAsync("/api/caja/turnos/actual/cerrar", new { montoDeclarado = 50m })).EnsureSuccessStatusCode();
+
+    private static async Task ComprobarCajaAbiertaAsync(HttpResponseMessage resp)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("tiene la caja abierta", await resp.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Desactivar_con_caja_abierta_422_y_al_cerrarla_se_puede()
+    {
+        var (admin, cajero, id, _) = await CajeroConCajaAbiertaAsync();
+
+        await ComprobarCajaAbiertaAsync(await admin.PutAsJsonAsync($"{Ruta}/{id}", new { nombre = "Otro nombre", activo = false }));
+        var detalle = await admin.GetFromJsonAsync<UsuarioDetalleDto>($"{Ruta}/{id}", Json.Opciones);
+        Assert.True(detalle!.Activo);
+        Assert.Equal("Cajero", detalle.Nombre); // no cambió nada
+
+        // Corregir el nombre no depende de la caja.
+        (await admin.PutAsJsonAsync($"{Ruta}/{id}", new { nombre = "Rosa Quispe", activo = true })).EnsureSuccessStatusCode();
+
+        await CerrarCajaAsync(cajero);
+        (await admin.PutAsJsonAsync($"{Ruta}/{id}", new { nombre = "Rosa Quispe", activo = false })).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Quitar_del_local_con_caja_abierta_422()
+    {
+        var (admin, cajero, id, localId) = await CajeroConCajaAbiertaAsync();
+        var ruta = $"{Ruta}/{id}/locales/{localId}";
+
+        await ComprobarCajaAbiertaAsync(await admin.DeleteAsync(ruta));
+        await ComprobarCajaAbiertaAsync(await admin.PutAsJsonAsync(ruta, new { rolId = await RolIdAsync("Cajero"), activo = false }));
+
+        // Su caja de este local no frena quitarlo de otro.
+        var superAdmin = await api.CrearClienteAutenticadoAsync();
+        var otra = $"{Ruta}/{id}/locales/{await api.CrearLocalAsync()}";
+        (await superAdmin.PutAsJsonAsync(otra, new { rolId = await RolIdAsync("Mesero") })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await superAdmin.DeleteAsync(otra)).StatusCode);
+
+        await CerrarCajaAsync(cajero);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(ruta)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cambiar_a_un_rol_sin_caja_con_caja_abierta_422()
+    {
+        var (admin, cajero, id, localId) = await CajeroConCajaAbiertaAsync();
+        var ruta = $"{Ruta}/{id}/locales/{localId}";
+
+        await ComprobarCajaAbiertaAsync(await admin.PutAsJsonAsync(ruta, new { rolId = await RolIdAsync("Mesero") }));
+
+        // A un rol que también opera caja, sí: puede cerrar su turno.
+        (await admin.PutAsJsonAsync(ruta, new { rolId = await RolIdAsync("Administrador de local") })).EnsureSuccessStatusCode();
+
+        await CerrarCajaAsync(cajero);
+        (await admin.PutAsJsonAsync(ruta, new { rolId = await RolIdAsync("Mesero") })).EnsureSuccessStatusCode();
     }
 }
