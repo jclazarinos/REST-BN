@@ -169,6 +169,40 @@ public sealed class PromocionesTests(ApiFactory api)
         Assert.Equal([vigente.Id], vigentes!.Items.Select(p => p.Id));
     }
 
+    [Fact]
+    public async Task Listar_filtra_por_situacion()
+    {
+        var e = await PrepararAsync();
+        var ids = new Dictionary<SituacionPromocion, List<Guid>>
+        {
+            [SituacionPromocion.Vigente] =
+            [
+                (await CrearPromoAsync(e.Duenio, Promo([e.LocalId], desde: Hoy, hasta: Hoy))).Id, // empieza y termina hoy
+                (await CrearPromoAsync(e)).Id,                                                     // sin fin
+            ],
+            [SituacionPromocion.Programada] = [(await CrearPromoAsync(e.Duenio, Promo([e.LocalId], desde: Hoy.AddDays(1)))).Id],
+            [SituacionPromocion.Vencida] =
+                [(await CrearPromoAsync(e.Duenio, Promo([e.LocalId], desde: Hoy.AddDays(-9), hasta: Hoy.AddDays(-1)))).Id],
+            [SituacionPromocion.Inactiva] =
+            [
+                (await CrearPromoAsync(e.Duenio, Promo([e.LocalId], desde: Hoy.AddDays(-9), hasta: Hoy.AddDays(-1), activa: false))).Id,
+                (await CrearPromoAsync(e.Duenio, Promo([e.LocalId], desde: Hoy.AddDays(1), activa: false))).Id,
+            ],
+        };
+
+        foreach (var (situacion, esperadas) in ids)
+        {
+            var lista = await e.Duenio.GetFromJsonAsync<ResultadoPaginado<PromocionDto>>(
+                $"{Ruta}?localId={e.LocalId}&situacion={situacion}", Json.Opciones);
+
+            Assert.Equal(esperadas.Order(), lista!.Items.Select(p => p.Id).Order());
+            Assert.Equal(esperadas.Count, lista.Total);
+            Assert.All(lista.Items, p => Assert.Equal(situacion, p.Situacion)); // el filtro y el DTO no se contradicen
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await e.Duenio.GetAsync($"{Ruta}?situacion=Otra")).StatusCode);
+    }
+
     [Theory]
     [InlineData("Porcentaje", 120, 0, 0, true)]   // porcentaje > 100
     [InlineData("MontoFijo", 10.555, 0, 0, true)] // 3 decimales
@@ -238,6 +272,36 @@ public sealed class PromocionesTests(ApiFactory api)
         await LeerPedidoAsync(await AplicarAsync(e.Cajero, pedido.Id, promo.Id));
 
         Assert.Equal(HttpStatusCode.Conflict, (await e.Duenio.DeleteAsync($"{Ruta}/{promo.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Usada_en_la_lista_y_en_el_detalle()
+    {
+        var e = await PrepararAsync();
+        var usada = await CrearPromoAsync(e);
+        var libre = await CrearPromoAsync(e);
+        Assert.False(usada.Usada);
+        await LeerPedidoAsync(await AplicarAsync(e.Cajero, (await AbiertoAsync(e, e.Lomo)).Id, usada.Id));
+
+        var lista = await e.Duenio.GetFromJsonAsync<ResultadoPaginado<PromocionDto>>($"{Ruta}?localId={e.LocalId}", Json.Opciones);
+        var detalle = await e.Duenio.GetFromJsonAsync<PromocionDto>($"{Ruta}/{usada.Id}", Json.Opciones);
+
+        Assert.True(lista!.Items.Single(p => p.Id == usada.Id).Usada);
+        Assert.False(lista.Items.Single(p => p.Id == libre.Id).Usada);
+        Assert.True(detalle!.Usada);
+    }
+
+    [Fact]
+    public async Task Quitada_del_pedido_deja_de_estar_usada_y_se_borra_204()
+    {
+        var e = await PrepararAsync();
+        var promo = await CrearPromoAsync(e);
+        var pedido = await AbiertoAsync(e, e.Lomo);
+        await LeerPedidoAsync(await AplicarAsync(e.Cajero, pedido.Id, promo.Id));
+        await LeerPedidoAsync(await e.Cajero.DeleteAsync($"/api/pedidos/{pedido.Id}/promocion"));
+
+        Assert.False((await e.Duenio.GetFromJsonAsync<PromocionDto>($"{Ruta}/{promo.Id}", Json.Opciones))!.Usada);
+        Assert.Equal(HttpStatusCode.NoContent, (await e.Duenio.DeleteAsync($"{Ruta}/{promo.Id}")).StatusCode);
     }
 
     // ---------- CU-53: cliente del pedido (RN-106) ----------

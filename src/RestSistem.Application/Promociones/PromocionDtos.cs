@@ -8,6 +8,9 @@ namespace RestSistem.Application.Promociones;
 
 public sealed record SedePromocionDto(Guid LocalId, string Nombre);
 
+/// <summary>
+/// Situacion: RN-141, a la fecha de Lima. Usada: algún pedido la tiene, así que no se puede borrar (RN-107).
+/// </summary>
 public sealed record PromocionDto(
     Guid Id,
     string Nombre,
@@ -18,6 +21,8 @@ public sealed record PromocionDto(
     DateOnly? VigenteHasta,
     PublicoPromocion DirigidaA,
     bool Activa,
+    SituacionPromocion Situacion,
+    bool Usada,
     IReadOnlyList<SedePromocionDto> Sedes,
     DateTime CreadoEn);
 
@@ -83,6 +88,9 @@ public sealed record ListarPromocionesQuery : PaginacionQuery
 
     /// <summary>Solo las activas y vigentes hoy (fecha de Lima).</summary>
     public bool VigentesHoy { get; init; }
+
+    /// <summary>RN-141: vigentes, programadas, vencidas o inactivas (fecha de Lima).</summary>
+    public SituacionPromocion? Situacion { get; init; }
 }
 
 // ---------- En el pedido (CU-53, CU-54) ----------
