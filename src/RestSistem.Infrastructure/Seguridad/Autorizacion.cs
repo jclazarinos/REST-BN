@@ -5,14 +5,14 @@ using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Infrastructure.Seguridad;
 
-/// <summary>"Para entrar aquí necesitas la llave X."</summary>
-public sealed class PermisoRequirement(string permiso) : IAuthorizationRequirement
+/// <summary>"Para entrar aquí necesitas la llave X" (o cualquiera de estas llaves).</summary>
+public sealed class PermisoRequirement(params string[] permisos) : IAuthorizationRequirement
 {
-    public string Permiso { get; } = permiso;
+    public IReadOnlyList<string> Permisos { get; } = permisos;
 }
 
 /// <summary>
-/// El portero: deja pasar si el token es de super admin o si trae el permiso pedido.
+/// El portero: deja pasar si el token es de super admin o si trae alguno de los permisos pedidos.
 /// No consulta la BD: los permisos ya vienen firmados dentro del JWT.
 /// </summary>
 internal sealed class PermisoHandler : AuthorizationHandler<PermisoRequirement>
@@ -22,7 +22,7 @@ internal sealed class PermisoHandler : AuthorizationHandler<PermisoRequirement>
         var usuario = context.User;
         var esSuperAdmin = usuario.HasClaim(ClaimsApp.SuperAdmin, "true");
 
-        if (esSuperAdmin || usuario.HasClaim(ClaimsApp.Permiso, requirement.Permiso))
+        if (esSuperAdmin || requirement.Permisos.Any(p => usuario.HasClaim(ClaimsApp.Permiso, p)))
         {
             context.Succeed(requirement);
         }
@@ -48,6 +48,13 @@ internal static class AutorizacionExtensions
                 opciones.AddPolicy(permiso.Codigo, politica => politica
                     .RequireAuthenticatedUser()
                     .AddRequirements(new PermisoRequirement(permiso.Codigo)));
+            }
+
+            foreach (var (nombre, permisos) in Politicas.ConVariosPermisos)
+            {
+                opciones.AddPolicy(nombre, politica => politica
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new PermisoRequirement(permisos)));
             }
         });
         return services;

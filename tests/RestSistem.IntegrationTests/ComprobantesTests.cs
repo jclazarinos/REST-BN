@@ -464,7 +464,86 @@ public sealed class ComprobantesTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.NotFound, (await e.Cajero.GetAsync($"{Ruta}/{ajena.Id}")).StatusCode);
     }
 
+    // ---------- CU-67: reintentar la baja · RN-140 ----------
+
+    private async Task<ComprobanteDto> AnuladaConLaBajaAsync(Escenario e, RespuestaSunat baja)
+    {
+        api.Sunat.Programar(e.LocalId, RespuestaSunat.Aceptar, baja);
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+        return await LeerAsync(await e.Admin.PostAsJsonAsync($"{Ruta}/{boleta.Id}/anular", new { motivo = "Error" }));
+    }
+
+    [Theory]
+    [InlineData(RespuestaSunat.Lanzar)]
+    [InlineData(RespuestaSunat.SinRespuesta)]
+    [InlineData(RespuestaSunat.Rechazar)]
+    public async Task Baja_sin_respuesta_queda_pendiente_y_el_reenvio_la_comunica(RespuestaSunat baja)
+    {
+        var e = await PrepararAsync();
+        var anulada = await AnuladaConLaBajaAsync(e, baja);
+        Assert.Equal(EstadoComprobante.Anulado, anulada.Estado); // la anulación no depende de SUNAT
+        Assert.True(anulada.BajaPendiente);
+
+        var resuelta = await LeerAsync(await e.Cajero.PostAsync($"{Ruta}/{anulada.Id}/reenviar", null));
+
+        Assert.False(resuelta.BajaPendiente);
+        Assert.Equal([OperacionSunat.Emision, OperacionSunat.Baja, OperacionSunat.Baja], resuelta.Envios.Select(x => x.Operacion));
+        Assert.Equal(EstadoSunat.Aceptado, resuelta.Envios.Last().Resultado);
+    }
+
+    [Fact]
+    public async Task Baja_aceptada_no_se_reenvia_422()
+    {
+        var e = await PrepararAsync();
+        var anulada = await AnuladaConLaBajaAsync(e, RespuestaSunat.Aceptar);
+        Assert.False(anulada.BajaPendiente);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await e.Cajero.PostAsync($"{Ruta}/{anulada.Id}/reenviar", null)).StatusCode);
+        Assert.Equal(2, api.Sunat.Llamadas.Count(l => l.LocalId == e.LocalId)); // no volvió a llamar
+    }
+
+    [Fact]
+    public async Task Listar_filtra_por_baja_pendiente()
+    {
+        var e = await PrepararAsync();
+        var pendiente = await AnuladaConLaBajaAsync(e, RespuestaSunat.SinRespuesta);
+        var resuelta = await AnuladaConLaBajaAsync(e, RespuestaSunat.Aceptar);
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        var nota = await EmitirOkAsync(e.Cajero, pedido.Id, new { tipo = "NotaVenta" }); // sin estado SUNAT (null)
+        var otro = await PagadoAsync(e, e.Gaseosa);
+        var vigente = await EmitirOkAsync(e.Cajero, otro.Id, BoletaVarios); // aceptada y sin anular: no hay baja que comunicar
+
+        var conBaja = (await e.Cajero.GetFromJsonAsync<ResultadoPaginado<ComprobanteResumenDto>>($"{Ruta}?bajaPendiente=true", Json.Opciones))!;
+        var fila = Assert.Single(conBaja.Items);
+        Assert.Equal(pendiente.Id, fila.Id);
+        Assert.True(fila.BajaPendiente);
+
+        var sinBaja = (await e.Cajero.GetFromJsonAsync<ResultadoPaginado<ComprobanteResumenDto>>($"{Ruta}?bajaPendiente=false", Json.Opciones))!;
+        Assert.Equal(new[] { resuelta.Id, nota.Id, vigente.Id }.Order(), sinBaja.Items.Select(c => c.Id).Order());
+        Assert.All(sinBaja.Items, c => Assert.False(c.BajaPendiente));
+        Assert.False(vigente.BajaPendiente);
+    }
+
     // ---------- CU-49: ver ----------
+
+    [Fact]
+    public async Task Quien_solo_anula_ve_los_comprobantes_y_no_los_reenvia()
+    {
+        var e = await PrepararAsync();
+        var rol = Json.Unico("Supervisor");
+        (await e.SuperAdmin.PostAsJsonAsync("/api/roles", new { nombre = rol, permisos = new[] { "comprobantes.anular" } })).EnsureSuccessStatusCode();
+        var supervisor = await PersonalDeAsync(rol, e.LocalId);
+        var pedido = await PagadoAsync(e, e.Gaseosa);
+        var boleta = await EmitirOkAsync(e.Cajero, pedido.Id, BoletaVarios);
+
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.GetAsync(Ruta)).StatusCode);
+        Assert.Equal(boleta.Numero, (await LeerAsync(await supervisor.GetAsync($"{Ruta}/{boleta.Id}"))).Numero);
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.PostAsync($"{Ruta}/{boleta.Id}/reenviar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await EmitirAsync(supervisor, pedido.Id, BoletaVarios)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await e.Mesero.GetAsync($"{Ruta}/{boleta.Id}")).StatusCode);
+        await LeerAsync(await supervisor.PostAsJsonAsync($"{Ruta}/{boleta.Id}/anular", new { motivo = "Error" }));
+    }
 
     [Fact]
     public async Task Listar_filtra_por_tipo_estado_sunat_y_numero()

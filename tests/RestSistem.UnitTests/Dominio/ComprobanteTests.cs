@@ -214,6 +214,48 @@ public sealed class ComprobanteTests
         Assert.Throws<ReglaDominioException>(() => c.ExigirEnvioPendiente());
     }
 
+    // ---------- Baja pendiente (RN-140) ----------
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(EstadoSunat.Rechazado)]
+    public void La_baja_queda_pendiente_hasta_que_SUNAT_la_acepta(EstadoSunat? primeraRespuesta)
+    {
+        var c = Emitir(TipoComprobante.Boleta, 10m);
+        c.RegistrarEnvio(OperacionSunat.Emision, "Beta", Respuesta(EstadoSunat.Aceptado), Ahora);
+        Assert.False(c.BajaPendiente);
+
+        c.Anular("Error");
+        Assert.True(c.BajaPendiente); // aún no se comunicó
+        c.RegistrarEnvio(OperacionSunat.Baja, "Beta", Respuesta(primeraRespuesta), Ahora);
+        Assert.True(c.BajaPendiente);
+        Assert.Equal(OperacionSunat.Baja, c.OperacionPorReintentar());
+
+        c.RegistrarEnvio(OperacionSunat.Baja, "Beta", Respuesta(EstadoSunat.Aceptado), Ahora);
+        Assert.False(c.BajaPendiente);
+        Assert.Contains("ya aceptó la baja", Assert.Throws<ReglaDominioException>(() => c.OperacionPorReintentar()).Message);
+        Assert.Throws<ReglaDominioException>(() => c.RegistrarEnvio(OperacionSunat.Baja, "Beta", Respuesta(EstadoSunat.Aceptado), Ahora));
+    }
+
+    [Theory]
+    [InlineData(TipoComprobante.Boleta, null)]
+    [InlineData(TipoComprobante.Boleta, EstadoSunat.Rechazado)]
+    [InlineData(TipoComprobante.NotaVenta, null)]
+    public void Sin_aceptacion_de_SUNAT_no_hay_baja_que_comunicar(TipoComprobante tipo, EstadoSunat? emision)
+    {
+        var c = Emitir(tipo, 10m);
+        if (tipo != TipoComprobante.NotaVenta)
+        {
+            c.RegistrarEnvio(OperacionSunat.Emision, "Beta", Respuesta(emision), Ahora);
+        }
+
+        c.Anular("Error");
+
+        Assert.False(c.BajaPendiente);
+        Assert.Throws<ReglaDominioException>(() => c.OperacionPorReintentar());
+        Assert.Throws<ReglaDominioException>(() => c.RegistrarEnvio(OperacionSunat.Baja, "Beta", Respuesta(EstadoSunat.Aceptado), Ahora));
+    }
+
     // ---------- Series (RN-89) ----------
 
     [Theory]
