@@ -44,7 +44,7 @@ public sealed record LineaComprobanteDto(string Descripcion, int Cantidad, decim
 public sealed record EnvioSunatDto(
     short Intento, OperacionSunat Operacion, string Entorno, EstadoSunat? Resultado, string? Codigo, string? Mensaje, DateTime EnviadoEn);
 
-/// <summary>Una fila del listado (CU-49).</summary>
+/// <summary>Una fila del listado (CU-49). BajaPendiente: anulado aquí, pero SUNAT aún no aceptó la baja (RN-140).</summary>
 public sealed record ComprobanteResumenDto(
     Guid Id,
     TipoComprobante Tipo,
@@ -55,6 +55,7 @@ public sealed record ComprobanteResumenDto(
     decimal Total,
     EstadoComprobante Estado,
     EstadoSunat? EstadoSunat,
+    bool BajaPendiente,
     DateTime CreadoEn);
 
 /// <summary>
@@ -92,6 +93,7 @@ public sealed record ComprobanteDto(
     EstadoComprobante Estado,
     string? MotivoAnulacion,
     EstadoSunat? EstadoSunat,
+    bool BajaPendiente,
     string? EntornoSunat,
     string? EnlacePdf,
     string? Hash,
@@ -160,6 +162,9 @@ public sealed record ListarComprobantesQuery : PaginacionQuery
     public EstadoComprobante? Estado { get; init; }
 
     public EstadoSunat? EstadoSunat { get; init; }
+
+    /// <summary>RN-140: true, solo los anulados cuya baja SUNAT todavía no aceptó.</summary>
+    public bool? BajaPendiente { get; init; }
 
     [RegularExpression(@"^[A-Za-z0-9]{4}-\d{1,9}$", ErrorMessage = "El número va como SERIE-CORRELATIVO (p. ej. B001-124).")]
     public string? Numero { get; init; }

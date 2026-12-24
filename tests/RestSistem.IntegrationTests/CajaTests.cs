@@ -245,6 +245,27 @@ public sealed class CajaTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.NotFound, (await e.Admin.GetAsync($"{Turnos}/{ajeno.Id}")).StatusCode);
     }
 
+    [Fact]
+    public async Task Cajeros_con_turnos_del_local()
+    {
+        var e = await PrepararAsync();
+        var otro = await PrepararAsync();
+        await AbrirTurnoAsync(otro.Cajero);
+        Assert.Empty((await e.Admin.GetFromJsonAsync<List<CajeroDto>>($"{Turnos}/cajeros", Json.Opciones))!);
+
+        // Dos turnos del mismo cajero: sale una vez, y el filtro acepta su id.
+        await AbrirTurnoAsync(e.Cajero);
+        (await e.Cajero.PostAsJsonAsync($"{Turnos}/actual/cerrar", new { montoDeclarado = 0m })).EnsureSuccessStatusCode();
+        var turno = await AbrirTurnoAsync(e.Cajero);
+
+        var cajero = Assert.Single((await e.Admin.GetFromJsonAsync<List<CajeroDto>>($"{Turnos}/cajeros", Json.Opciones))!);
+        Assert.Equal(new CajeroDto(turno.CajeroId, turno.Cajero), cajero);
+        var suyos = (await e.Admin.GetFromJsonAsync<ResultadoPaginado<TurnoResumenDto>>($"{Turnos}?cajeroId={cajero.Id}", Json.Opciones))!;
+        Assert.Equal(2, suyos.Total);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await e.Cajero.GetAsync($"{Turnos}/cajeros")).StatusCode);
+    }
+
     // ---------- CU-28: dividir · RN-37, RN-40, RN-41 ----------
 
     [Fact]

@@ -108,12 +108,11 @@ internal sealed class ComprobanteService(
     public async Task<ComprobanteDto> AnularAsync(Guid id, AnularComprobanteRequest request, CancellationToken ct)
     {
         var comprobante = await CargarAsync(id, ct);
-        var aceptadoPorSunat = comprobante.EstadoSunat == EstadoSunat.Aceptado;
 
         comprobante.Anular(request.Motivo);
         await db.SaveChangesAsync(ct);
 
-        if (aceptadoPorSunat)
+        if (comprobante.BajaPendiente)
         {
             await EnviarAsync(comprobante, OperacionSunat.Baja, ct);
         }
@@ -121,13 +120,12 @@ internal sealed class ComprobanteService(
         return await ObtenerAsync(id, ct);
     }
 
-    /// <summary>CU-37 y RN-90: nuevo intento solo para una boleta o factura que sigue Pendiente.</summary>
+    /// <summary>CU-37 y CU-67: nuevo intento de la emisión que sigue Pendiente (RN-90) o de la baja pendiente (RN-140).</summary>
     public async Task<ComprobanteDto> ReenviarAsync(Guid id, CancellationToken ct)
     {
         var comprobante = await CargarAsync(id, ct);
-        comprobante.ExigirEnvioPendiente();
 
-        await EnviarAsync(comprobante, OperacionSunat.Emision, ct);
+        await EnviarAsync(comprobante, comprobante.OperacionPorReintentar(), ct);
         return await ObtenerAsync(id, ct);
     }
 
@@ -152,6 +150,8 @@ internal sealed class ComprobanteService(
                 c.Estado,
                 c.MotivoAnulacion,
                 c.EstadoSunat,
+                c.Estado == EstadoComprobante.Anulado && c.EstadoSunat == EstadoSunat.Aceptado
+                    && !c.Envios.Any(e => e.Operacion == OperacionSunat.Baja && e.Resultado == EstadoSunat.Aceptado),
                 c.EntornoSunat,
                 c.EnlacePdf,
                 c.Hash,
@@ -194,6 +194,14 @@ internal sealed class ComprobanteService(
             comprobantes = comprobantes.Where(c => c.EstadoSunat == estadoSunat);
         }
 
+        if (query.BajaPendiente is { } bajaPendiente)
+        {
+            // RN-140, la misma regla que Comprobante.BajaPendiente, traducida a SQL.
+            comprobantes = comprobantes.Where(c => bajaPendiente ==
+                (c.Estado == EstadoComprobante.Anulado && c.EstadoSunat == EstadoSunat.Aceptado
+                    && !c.Envios.Any(e => e.Operacion == OperacionSunat.Baja && e.Resultado == EstadoSunat.Aceptado)));
+        }
+
         if (query.Numero is { } numero)
         {
             var partes = numero.Split('-');
@@ -206,7 +214,10 @@ internal sealed class ComprobanteService(
             .OrderByDescending(c => c.CreadoEn).ThenByDescending(c => c.Correlativo)
             .Select(c => new ComprobanteResumenDto(
                 c.Id, c.Tipo, c.Serie + "-" + c.Correlativo.ToString(), c.ClienteTipoDoc, c.ClienteNumDoc, c.ClienteNombre,
-                c.Total, c.Estado, c.EstadoSunat, c.CreadoEn))
+                c.Total, c.Estado, c.EstadoSunat,
+                c.Estado == EstadoComprobante.Anulado && c.EstadoSunat == EstadoSunat.Aceptado
+                    && !c.Envios.Any(e => e.Operacion == OperacionSunat.Baja && e.Resultado == EstadoSunat.Aceptado),
+                c.CreadoEn))
             .PaginarAsync(query, ct);
     }
 

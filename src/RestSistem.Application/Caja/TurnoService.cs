@@ -14,6 +14,8 @@ public interface ITurnoService
     Task<TurnoDto> ObtenerActualAsync(CancellationToken ct);
     Task<TurnoDto> CerrarAsync(CerrarTurnoRequest request, CancellationToken ct);
     Task<ResultadoPaginado<TurnoResumenDto>> ListarAsync(ListarTurnosQuery query, CancellationToken ct);
+
+    Task<IReadOnlyList<CajeroDto>> CajerosAsync(CancellationToken ct);
     Task<TurnoDto> ObtenerAsync(Guid id, CancellationToken ct);
 }
 
@@ -89,6 +91,17 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
         }
 
         return await Resumir(turnos.OrderByDescending(t => t.CreadoEn)).PaginarAsync(query, ct);
+    }
+
+    /// <summary>CU-31: quienes han abierto caja en el local, aunque ya no trabajen en él (sus cierres siguen ahí).</summary>
+    public async Task<IReadOnlyList<CajeroDto>> CajerosAsync(CancellationToken ct)
+    {
+        var cajeros = DelLocal().Select(t => t.CajeroId);
+        return await db.Usuarios.AsNoTracking()
+            .Where(u => cajeros.Contains(u.Id))
+            .OrderBy(u => u.Nombre).ThenBy(u => u.Id)
+            .Select(u => new CajeroDto(u.Id, u.Nombre))
+            .ToListAsync(ct);
     }
 
     /// <summary>CU-31: un turno del local con lo cobrado por método. Otro local: 404.</summary>

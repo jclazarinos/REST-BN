@@ -60,6 +60,13 @@ public sealed class CajaController(ITurnoService turnos) : ControllerBase
     public async Task<ResultadoPaginado<TurnoResumenDto>> Listar([FromQuery] ListarTurnosQuery query, CancellationToken ct) =>
         await turnos.ListarAsync(query, ct);
 
+    /// <summary>CU-31: los cajeros con turnos en el local, por nombre (para filtrar los cierres).</summary>
+    [HttpGet("cajeros")]
+    [Authorize(Policy = Permisos.CajaVerCierres)]
+    [ProducesResponseType<IReadOnlyList<CajeroDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<IReadOnlyList<CajeroDto>> Cajeros(CancellationToken ct) => await turnos.CajerosAsync(ct);
+
     /// <summary>CU-31: un turno del local con lo cobrado por método.</summary>
     [HttpGet("{id:guid}", Name = nameof(ObtenerTurno))]
     [Authorize(Policy = Permisos.CajaVerCierres)]

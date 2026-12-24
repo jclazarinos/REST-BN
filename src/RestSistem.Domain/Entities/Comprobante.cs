@@ -184,6 +184,15 @@ public class Comprobante : Entidad
     /// <summary>RN-49: la nota de venta es interna.</summary>
     public bool VaASunat => Tipo != TipoComprobante.NotaVenta;
 
+    /// <summary>
+    /// RN-140: SUNAT lo aceptó, aquí se anuló y SUNAT todavía no aceptó la baja (sin respuesta, rechazada o nunca
+    /// enviada). Sale de la bitácora: los envíos tienen que estar cargados.
+    /// </summary>
+    public bool BajaPendiente =>
+        Estado == EstadoComprobante.Anulado
+        && EstadoSunat == Entities.EstadoSunat.Aceptado
+        && !_envios.Any(e => e.Operacion == OperacionSunat.Baja && e.Resultado == Entities.EstadoSunat.Aceptado);
+
     /// <summary>RN-48: Emitido → Anulado, con motivo. Para corregir, se anula y se emite otro.</summary>
     public void Anular(string motivo)
     {
@@ -225,6 +234,23 @@ public class Comprobante : Entidad
         }
     }
 
+    /// <summary>CU-37 y CU-67: qué se le vuelve a enviar a SUNAT, la emisión Pendiente o la baja pendiente. Nada: 422.</summary>
+    public OperacionSunat OperacionPorReintentar()
+    {
+        if (BajaPendiente)
+        {
+            return OperacionSunat.Baja;
+        }
+
+        if (Estado == EstadoComprobante.Anulado && EstadoSunat == Entities.EstadoSunat.Aceptado)
+        {
+            throw new ReglaDominioException($"SUNAT ya aceptó la baja de {Numero}.");
+        }
+
+        ExigirEnvioPendiente();
+        return OperacionSunat.Emision;
+    }
+
     /// <summary>
     /// RN-50: cada intento queda en la bitácora (intento 1, 2, 3…). Una emisión con respuesta fija el estado SUNAT;
     /// sin respuesta, sigue Pendiente (RN-90). Una baja (tras anular) solo queda registrada.
@@ -235,9 +261,9 @@ public class Comprobante : Entidad
         {
             ExigirEnvioPendiente();
         }
-        else if (!VaASunat || Estado != EstadoComprobante.Anulado)
+        else if (!BajaPendiente)
         {
-            throw new ReglaDominioException("Solo se comunica la baja de una boleta o factura anulada.");
+            throw new ReglaDominioException("Solo se comunica la baja de una boleta o factura anulada que SUNAT había aceptado.");
         }
 
         var envio = new ComprobanteEnvio((short)(_envios.Count + 1), operacion, entorno, resultado, ahora);

@@ -28,6 +28,9 @@ public sealed record TurnoResumenDto(
     decimal? Diferencia,
     string? Observaciones);
 
+/// <summary>Un cajero con turnos en el local: las opciones del filtro de los cierres (CU-31).</summary>
+public sealed record CajeroDto(Guid Id, string Nombre);
+
 /// <summary>El turno con lo cobrado por método (CU-46, CU-31 detalle).</summary>
 public sealed record TurnoDto(
     Guid Id,
