@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 
 using RestSistem.Application.Auth;
@@ -96,6 +97,45 @@ public sealed class SesionLocalTests(ApiFactory api)
             new { refreshToken = login.RefreshToken, localId = await api.CrearLocalAsync() });
 
         Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    // ---------- RN-135: la sesión dice si el local tiene delivery ----------
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Login_dice_si_el_local_tiene_delivery(bool habilitado)
+    {
+        var localId = await api.CrearLocalAsync(deliveryHabilitado: habilitado);
+        var email = await api.CrearPersonalAsync("Cajero", localId);
+
+        var personal = await ApiFactory.LoginAsync(api.CreateClient(), email, ApiFactory.PasswordPersonal);
+        var superAdmin = await ApiFactory.LoginAsync(api.CreateClient(), ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        Assert.Equal(habilitado, personal.Local!.DeliveryHabilitado);
+        Assert.Equal(habilitado, superAdmin.LocalesDisponibles.Single(l => l.Id == localId).DeliveryHabilitado);
+    }
+
+    [Fact]
+    public async Task Cambiar_local_y_refresh_traen_el_delivery_actual()
+    {
+        var con = await api.CrearLocalAsync(deliveryHabilitado: true);
+        var sin = await api.CrearLocalAsync();
+        var email = await api.CrearPersonalAsync("Cajero", con, sin);
+        var client = api.CreateClient();
+        var login = await ApiFactory.LoginAsync(client, email, ApiFactory.PasswordPersonal);
+
+        var enSin = await LeerAsync(await client.PostAsJsonAsync("/api/auth/cambiar-local",
+            new { refreshToken = login.RefreshToken, localId = sin }));
+        Assert.False(enSin.Local!.DeliveryHabilitado);
+        Assert.True(enSin.LocalesDisponibles.Single(l => l.Id == con).DeliveryHabilitado);
+
+        // Un dueño lo activa con la sesión abierta: se nota al renovarla.
+        await api.ConDbAsync(async db => await db.Locales.Where(l => l.Id == sin)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.DeliveryHabilitado, true)));
+        var renovada = await LeerAsync(await client.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = enSin.RefreshToken }));
+
+        Assert.True(renovada.Local!.DeliveryHabilitado);
     }
 
     [Fact]
