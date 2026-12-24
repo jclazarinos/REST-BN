@@ -969,6 +969,23 @@ public sealed class PedidosTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Reabrir_con_pago_parcial_422_dice_que_tiene_pagos()
+    {
+        // RN-123: hay una cuenta única por el pago (RN-39), pero nadie dividió: no se pide deshacer nada.
+        var e = await PrepararAsync();
+        var pedido = await EnMesaAsync(e, e.Mesa.Id);
+        await PedirCuentaAsync(e.Mesero, pedido.Id);
+        (await e.Admin.PostAsJsonAsync("/api/caja/turnos", new { montoInicial = 0m })).EnsureSuccessStatusCode();
+        (await e.Admin.PostAsJsonAsync($"{Ruta}/{pedido.Id}/pagos", new { metodo = "Efectivo", monto = 1m }, Json.Opciones))
+            .EnsureSuccessStatusCode();
+
+        var resp = await ReabrirAsync(e.Mesero, pedido.Id);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains("El pedido ya tiene pagos: no se puede reabrir el pedido.", await DetalleDelErrorAsync(resp));
+    }
+
+    [Fact]
     public async Task Reabrir_pedido_ajeno_404_y_cocinero_403()
     {
         var e = await PrepararAsync();

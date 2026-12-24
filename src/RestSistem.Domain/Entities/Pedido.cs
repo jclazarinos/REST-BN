@@ -566,9 +566,23 @@ public class Pedido : Entidad
         }
     }
 
-    /// <summary>RN-85: las cuentas guardan montos congelados que deben sumar el total.</summary>
+    /// <summary>
+    /// RN-85 y RN-123: las cuentas guardan montos congelados que deben sumar el total. El motivo dice la salida real: con
+    /// pagos, aunque estén anulados, la división no se puede deshacer (RN-37, RN-125), así que no se pide hacerlo.
+    /// </summary>
     private void ExigirSinDividir(string accion)
     {
+        if (TienePagos)
+        {
+            throw new ReglaDominioException($"El pedido ya tiene pagos: no se puede {accion}.");
+        }
+
+        if (TienePagosRegistrados)
+        {
+            throw new ReglaDominioException(
+                $"El pedido tiene pagos anulados: ya no se puede {accion} (su cuenta se conserva como rastro de esos pagos).");
+        }
+
         if (_cuentas.Count > 0)
         {
             throw new ReglaDominioException($"La cuenta ya está dividida: deshaz la división para {accion}.");
