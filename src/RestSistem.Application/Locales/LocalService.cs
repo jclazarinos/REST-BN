@@ -112,9 +112,48 @@ internal sealed class LocalService(IAppDbContext db) : ILocalService
     {
         var local = await db.Locales.FirstOrDefaultAsync(l => l.Id == id, ct)
             ?? throw new NoEncontradoException("Local", id);
+        if (local.Activo && !request.Activo)
+        {
+            await ComprobarQueSePuedeDesactivarAsync(local, ct);
+        }
+
         await AplicarAsync(local, request, ct);
         await db.SaveChangesAsync(ct);
         return LocalDto.Desde(local);
+    }
+
+    /// <summary>
+    /// RN-136: sin ningún local activo nadie podría entrar a reactivarlo (RN-15), y un local con caja o pedidos abiertos
+    /// dejaría ese trabajo sin nadie que pueda cerrarlo.
+    /// </summary>
+    private async Task ComprobarQueSePuedeDesactivarAsync(Local local, CancellationToken ct)
+    {
+        if (!await db.Locales.AnyAsync(l => l.Activo && l.Id != local.Id, ct))
+        {
+            throw new ReglaNegocioException(
+                $"No puedes desactivar '{local.Nombre}': es el único local activo y nadie podría entrar al sistema.");
+        }
+
+        var turnos = await db.TurnosCaja.CountAsync(t => t.LocalId == local.Id && t.CerradoEn == null, ct);
+        var pedidos = await db.Pedidos.CountAsync(
+            p => p.LocalId == local.Id && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar), ct);
+
+        List<string> pendientes = [];
+        if (turnos > 0)
+        {
+            pendientes.Add(turnos == 1 ? "1 turno de caja abierto" : $"{turnos} turnos de caja abiertos");
+        }
+
+        if (pedidos > 0)
+        {
+            pendientes.Add(pedidos == 1 ? "1 pedido sin cerrar" : $"{pedidos} pedidos sin cerrar");
+        }
+
+        if (pendientes.Count > 0)
+        {
+            throw new ReglaNegocioException(
+                $"No puedes desactivar '{local.Nombre}': tiene {string.Join(" y ", pendientes)}. Ciérralos primero.");
+        }
     }
 
     private async Task AplicarAsync(Local local, GuardarLocalRequest request, CancellationToken ct)
