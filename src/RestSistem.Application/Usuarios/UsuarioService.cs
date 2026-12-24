@@ -5,12 +5,14 @@ using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
 using RestSistem.Domain.Entities;
+using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Application.Usuarios;
 
 public interface IUsuarioService
 {
-    Task<ResultadoPaginado<UsuarioDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct);
+    Task<ResultadoPaginado<UsuarioDetalleDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct);
+    Task<IReadOnlyList<RolAsignableDto>> RolesAsignablesAsync(CancellationToken ct);
     Task<UsuarioDetalleDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<UsuarioDetalleDto> ObtenerPropioAsync(CancellationToken ct);
     Task<UsuarioDetalleDto> CrearAsync(CrearUsuarioRequest request, CancellationToken ct);
@@ -31,11 +33,12 @@ internal sealed class UsuarioService(
     IUsuarioActual actual,
     TimeProvider reloj) : IUsuarioService
 {
-    public async Task<ResultadoPaginado<UsuarioDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct)
+    public async Task<ResultadoPaginado<UsuarioDetalleDto>> ListarAsync(ListarUsuariosQuery query, CancellationToken ct)
     {
+        var alcance = Alcance();
         var q = db.Usuarios.AsNoTracking();
 
-        if (Alcance() is { } local)
+        if (alcance is { } local)
         {
             q = q.Where(u => u.Locales.Any(ul => ul.LocalId == local));
         }
@@ -53,8 +56,30 @@ internal sealed class UsuarioService(
 
         return await q
             .OrderBy(u => u.Nombre)
-            .Select(u => new UsuarioDto(u.Id, u.Nombre, u.Email, u.EsSuperAdmin, u.Activo, u.CreadoEn))
+            .Select(u => new UsuarioDetalleDto(u.Id, u.Nombre, u.Email, u.EsSuperAdmin, u.Activo, u.CreadoEn,
+                u.Locales
+                    .Where(ul => alcance == null || ul.LocalId == alcance) // no revela dónde más trabaja
+                    .OrderBy(ul => ul.Local.Nombre)
+                    .Select(ul => new AsignacionDto(ul.LocalId, ul.Local.Nombre, ul.RolId, ul.Rol.Nombre, ul.Activo))
+                    .ToList()))
             .PaginarAsync(query, ct);
+    }
+
+    /// <summary>
+    /// CU-66: los roles que quien pregunta puede dar, con la misma regla que ValidarAsignacionAsync (RN-07). GET /api/roles
+    /// sigue siendo de los dueños: aquí no se ven ni los permisos ni los roles que no puede asignar.
+    /// </summary>
+    public async Task<IReadOnlyList<RolAsignableDto>> RolesAsignablesAsync(CancellationToken ct)
+    {
+        var roles = await db.Roles.AsNoTracking()
+            .OrderBy(r => r.Nombre)
+            .Select(r => new { r.Id, r.Nombre, r.Descripcion, Permisos = r.Permisos.Select(p => p.Permiso.Codigo).ToList() })
+            .ToListAsync(ct);
+
+        return roles
+            .Where(r => r.Permisos.TrueForAll(actual.TienePermiso))
+            .Select(r => new RolAsignableDto(r.Id, r.Nombre, r.Descripcion))
+            .ToList();
     }
 
     public Task<UsuarioDetalleDto> ObtenerAsync(Guid id, CancellationToken ct) => ObtenerConAlcanceAsync(id, Alcance(), ct);
@@ -144,6 +169,12 @@ internal sealed class UsuarioService(
         }
         else
         {
+            // RN-139: si deja de poder operar la caja de este local, nadie cerraría su turno.
+            if (!request.Activo || !await PuedeOperarCajaAsync(request.RolId, ct))
+            {
+                await ExigirCajaCerradaAsync(usuario, localId, ct);
+            }
+
             asignacion.RolId = request.RolId;
             asignacion.Activo = request.Activo;
         }
@@ -159,6 +190,7 @@ internal sealed class UsuarioService(
 
         var asignacion = await db.UsuarioLocales.FirstOrDefaultAsync(ul => ul.UsuarioId == usuario.Id && ul.LocalId == localId, ct)
             ?? throw new NoEncontradoException("Asignación al local", localId);
+        await ExigirCajaCerradaAsync(usuario, localId, ct);
 
         db.UsuarioLocales.Remove(asignacion);
         await db.SaveChangesAsync(ct);
@@ -174,6 +206,11 @@ internal sealed class UsuarioService(
         if (usuario.Activo != request.Activo)
         {
             await ExigirSoloDeMiLocalAsync(usuario, "activarla o desactivarla", ct);
+        }
+
+        if (desactivar)
+        {
+            await ExigirCajaCerradaAsync(usuario, null, ct);
         }
 
         usuario.Nombre = request.Nombre.Trim();
@@ -213,6 +250,26 @@ internal sealed class UsuarioService(
             throw new AccesoDenegadoException($"Esta persona también trabaja en otros locales: solo un super admin puede {accion}.");
         }
     }
+
+    /// <summary>
+    /// RN-139: solo el cajero cierra su turno (CU-30). Retirarlo con la caja abierta la dejaría abierta para siempre, y ese
+    /// turno frenaría desactivar el local (RN-136). Con localId, solo cuenta el turno de ese local.
+    /// </summary>
+    private async Task ExigirCajaCerradaAsync(Usuario usuario, Guid? localId, CancellationToken ct)
+    {
+        var local = await db.TurnosCaja.AsNoTracking()
+            .Where(t => t.CajeroId == usuario.Id && t.CerradoEn == null && (localId == null || t.LocalId == localId))
+            .Select(t => t.Local.Nombre)
+            .FirstOrDefaultAsync(ct);
+        if (local is not null)
+        {
+            throw new ReglaNegocioException(
+                $"{usuario.Nombre} tiene la caja abierta en '{local}' y nadie más puede cerrarla. Primero debe cerrar su turno.");
+        }
+    }
+
+    private Task<bool> PuedeOperarCajaAsync(Guid rolId, CancellationToken ct) =>
+        db.RolPermisos.AnyAsync(rp => rp.RolId == rolId && rp.Permiso.Codigo == Permisos.CajaOperar, ct);
 
     /// <summary>Null para super admin (ve todo); si no, el local de su sesión.</summary>
     private Guid? Alcance()

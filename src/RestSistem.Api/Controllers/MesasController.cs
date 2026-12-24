@@ -41,7 +41,7 @@ public sealed class MesasController(IMesaService mesas) : ControllerBase
         return CreatedAtRoute(nameof(ObtenerMesa), new { id = creada.Id }, creada);
     }
 
-    /// <summary>Actualiza todos los datos de la mesa. Para retirarla, envía activa: false.</summary>
+    /// <summary>Actualiza todos los datos de la mesa. Para retirarla, envía activa: false (422 si está en uso, RN-138).</summary>
     [HttpPut("{id:guid}")]
     [Authorize(Policy = Permisos.MesasGestionar)]
     [ProducesResponseType<MesaDto>(StatusCodes.Status200OK)]
@@ -49,6 +49,7 @@ public sealed class MesasController(IMesaService mesas) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<MesaDto> Actualizar(Guid id, GuardarMesaRequest request, CancellationToken ct) =>
         await mesas.ActualizarAsync(id, request, ct);
 }

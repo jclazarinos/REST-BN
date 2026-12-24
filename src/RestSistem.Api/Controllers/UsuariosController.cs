@@ -18,9 +18,16 @@ namespace RestSistem.Api.Controllers;
 public sealed class UsuariosController(IUsuarioService usuarios) : ControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<ResultadoPaginado<UsuarioDto>>(StatusCodes.Status200OK)]
-    public async Task<ResultadoPaginado<UsuarioDto>> Listar([FromQuery] ListarUsuariosQuery query, CancellationToken ct) =>
+    [ProducesResponseType<ResultadoPaginado<UsuarioDetalleDto>>(StatusCodes.Status200OK)]
+    public async Task<ResultadoPaginado<UsuarioDetalleDto>> Listar([FromQuery] ListarUsuariosQuery query, CancellationToken ct) =>
         await usuarios.ListarAsync(query, ct);
+
+    /// <summary>CU-66: los roles que puedes asignar, porque tienes todos sus permisos (RN-07).</summary>
+    [HttpGet("roles-asignables")]
+    [ProducesResponseType<IReadOnlyList<RolAsignableDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<IReadOnlyList<RolAsignableDto>> RolesAsignables(CancellationToken ct) =>
+        await usuarios.RolesAsignablesAsync(ct);
 
     [HttpGet("{id:guid}", Name = nameof(ObtenerUsuario))]
     [ProducesResponseType<UsuarioDetalleDto>(StatusCodes.Status200OK)]
@@ -50,6 +57,7 @@ public sealed class UsuariosController(IUsuarioService usuarios) : ControllerBas
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<UsuarioDetalleDto> Actualizar(Guid id, ActualizarUsuarioRequest request, CancellationToken ct) =>
         await usuarios.ActualizarAsync(id, request, ct);
 
@@ -82,6 +90,7 @@ public sealed class UsuariosController(IUsuarioService usuarios) : ControllerBas
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> QuitarLocal(Guid id, Guid localId, CancellationToken ct)
     {
         await usuarios.QuitarLocalAsync(id, localId, ct);

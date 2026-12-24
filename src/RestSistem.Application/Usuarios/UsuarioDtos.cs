@@ -23,6 +23,9 @@ public sealed record UsuarioDetalleDto(
     DateTime CreadoEn,
     IReadOnlyList<AsignacionDto> Locales);
 
+/// <summary>CU-66: un rol que quien pregunta puede asignar (RN-07).</summary>
+public sealed record RolAsignableDto(Guid Id, string Nombre, string? Descripcion);
+
 public sealed record CrearUsuarioRequest
 {
     [Required, StringLength(Usuario.NombreMaxLength, MinimumLength = 2)]

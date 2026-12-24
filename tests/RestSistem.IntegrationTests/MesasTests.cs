@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 
 using Microsoft.EntityFrameworkCore;
 
+using RestSistem.Application.Clientes;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Mesas;
@@ -12,7 +13,8 @@ using RestSistem.IntegrationTests.Infraestructura;
 namespace RestSistem.IntegrationTests;
 
 /// <summary>
-/// CU-15 Gestionar mesas · CU-16 Ver el salón · RN-26 (número único por local) · RN-25 (ocupada derivada) · RN-23 (por local).
+/// CU-15 Gestionar mesas · CU-16 Ver el salón · RN-26 (número único por local) · RN-25 (ocupada derivada) · RN-23 (por local) ·
+/// RN-138 (una mesa en uso no se desactiva).
 /// Cada test usa un local NUEVO: así sabe exactamente qué mesas hay en él.
 /// </summary>
 [Collection(ApiCollection.Nombre)]
@@ -374,5 +376,109 @@ public sealed class MesasTests(ApiFactory api)
         db.Productos.Add(producto);
         await db.SaveChangesAsync();
         return producto.Id;
+    }
+
+    // ---------- RN-138: una mesa en uso no se desactiva ----------
+
+    private static Task<HttpResponseMessage> GuardarAsync(HttpClient admin, MesaDto mesa, bool activa, int capacidad = 4) =>
+        admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = mesa.Numero, capacidad, activa });
+
+    private Task<int> AbrirPedidoAsync(Guid localId, Guid mesaId) => api.ConDbAsync(async db =>
+    {
+        var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        db.Pedidos.Add(Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesaId, meseroId, null));
+        return await db.SaveChangesAsync();
+    });
+
+    [Fact]
+    public async Task Desactivar_mesa_con_pedido_activo_422()
+    {
+        var localId = await api.CrearLocalAsync();
+        var admin = await AdminDeAsync(localId);
+        var mesa = await CrearMesaAsync(admin, 1);
+        var libre = await CrearMesaAsync(admin, 2);
+        await AbrirPedidoAsync(localId, mesa.Id);
+        Task<int> EstadoAsync(EstadoPedido estado) => api.ConDbAsync(db => db.Pedidos.Where(p => p.MesaId == mesa.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Estado, estado)));
+
+        foreach (var estado in (EstadoPedido[])[EstadoPedido.Abierto, EstadoPedido.PorCobrar])
+        {
+            await EstadoAsync(estado);
+            var resp = await GuardarAsync(admin, mesa, activa: false);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+            Assert.Contains("tiene un pedido sin cerrar", await resp.Content.ReadAsStringAsync());
+        }
+
+        (await GuardarAsync(admin, libre, activa: false)).EnsureSuccessStatusCode(); // el pedido de una no frena a otra
+        await EstadoAsync(EstadoPedido.Pagado);
+        (await GuardarAsync(admin, mesa, activa: false)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Editar_una_mesa_ocupada_sin_desactivarla_200()
+    {
+        var localId = await api.CrearLocalAsync();
+        var admin = await AdminDeAsync(localId);
+        var mesa = await CrearMesaAsync(admin, 1);
+        await AbrirPedidoAsync(localId, mesa.Id);
+
+        var resp = await GuardarAsync(admin, mesa, activa: true, capacidad: 8);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal(8, (await resp.Content.ReadFromJsonAsync<MesaDto>(Json.Opciones))!.Capacidad);
+    }
+
+    [Fact]
+    public async Task Desactivar_mesa_con_reserva_vigente_422()
+    {
+        var localId = await api.CrearLocalAsync(reservasHabilitadas: true);
+        var admin = await AdminDeAsync(localId);
+        var mesa = await CrearMesaAsync(admin, 1);
+        var cliente = await admin.PostAsJsonAsync("/api/clientes", new { nombres = Json.Unico("Reserva"), telefono = "987654321" });
+        var clienteId = (await cliente.Content.ReadFromJsonAsync<ClienteDto>(Json.Opciones))!.Id;
+        (await admin.PostAsJsonAsync("/api/reservas", new
+        {
+            clienteId,
+            fecha = TimeProvider.System.HoyEnLima().AddDays(1),
+            hora = "20:00",
+            personas = 2,
+            mesaId = mesa.Id,
+        })).EnsureSuccessStatusCode();
+        var reservas = (IQueryable<Reserva> r) => r.Where(x => x.MesaId == mesa.Id);
+
+        foreach (var estado in (EstadoReserva[])[EstadoReserva.Pendiente, EstadoReserva.Confirmada])
+        {
+            await api.ConDbAsync(db => reservas(db.Reservas).ExecuteUpdateAsync(s => s.SetProperty(r => r.Estado, estado)));
+            var resp = await GuardarAsync(admin, mesa, activa: false);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+            Assert.Contains("tiene 1 reserva por atender", await resp.Content.ReadAsStringAsync());
+        }
+
+        // Una reserva cuya hora ya pasó (nadie la cerró) no retiene la mesa para siempre.
+        await api.ConDbAsync(db => reservas(db.Reservas).ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Inicio, r => r.Inicio.AddDays(-3)).SetProperty(r => r.Fin, r => r.Fin.AddDays(-3))));
+        (await GuardarAsync(admin, mesa, activa: false)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Una_reserva_cancelada_no_retiene_la_mesa()
+    {
+        var localId = await api.CrearLocalAsync(reservasHabilitadas: true);
+        var admin = await AdminDeAsync(localId);
+        var mesa = await CrearMesaAsync(admin, 1);
+        var cliente = await admin.PostAsJsonAsync("/api/clientes", new { nombres = Json.Unico("Reserva"), telefono = "987654321" });
+        var clienteId = (await cliente.Content.ReadFromJsonAsync<ClienteDto>(Json.Opciones))!.Id;
+        (await admin.PostAsJsonAsync("/api/reservas", new
+        {
+            clienteId,
+            fecha = TimeProvider.System.HoyEnLima().AddDays(1),
+            hora = "20:00",
+            personas = 2,
+            mesaId = mesa.Id,
+        })).EnsureSuccessStatusCode();
+        await api.ConDbAsync(db => db.Reservas.Where(r => r.MesaId == mesa.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Estado, EstadoReserva.Cancelada)));
+
+        (await GuardarAsync(admin, mesa, activa: false)).EnsureSuccessStatusCode();
     }
 }
