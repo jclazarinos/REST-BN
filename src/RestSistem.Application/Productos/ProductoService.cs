@@ -15,6 +15,7 @@ public interface IProductoService
     Task<ProductoDetalleDto> ActualizarAsync(Guid id, GuardarProductoRequest request, CancellationToken ct);
     Task<ProductoDetalleDto> PublicarAsync(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct);
     Task RetirarAsync(Guid id, Guid localId, CancellationToken ct);
+    Task<CartaCompletadaDto> CompletarCartaAsync(Guid localId, CompletarCartaRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -134,6 +135,54 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// CU-65 y RN-137: publica en la sede, al precio base, lo activo que le falta. Solo agrega: lo ya publicado conserva su
+    /// precio, su visibilidad y su agotado. Un único SaveChanges: o se publica todo o nada (si otro publica uno a la vez, 409).
+    /// </summary>
+    public async Task<CartaCompletadaDto> CompletarCartaAsync(Guid localId, CompletarCartaRequest request, CancellationToken ct)
+    {
+        var local = await db.Locales.AsNoTracking()
+            .Where(l => l.Id == localId)
+            .Select(l => new { l.Nombre, l.Activo })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Local", localId);
+        if (!local.Activo)
+        {
+            throw new ReglaNegocioException($"El local '{local.Nombre}' está inactivo.");
+        }
+
+        var productos = db.Productos.AsNoTracking().Where(p => p.Activo && p.Categoria.Activa);
+        if (request.CategoriaId is { } categoriaId)
+        {
+            await ExigirCategoriaActivaAsync(categoriaId, ct);
+            productos = productos.Where(p => p.CategoriaId == categoriaId);
+        }
+
+        var faltantes = await productos
+            .Where(p => !p.Locales.Any(pl => pl.LocalId == localId))
+            .Select(p => new { p.Id, p.PrecioBase })
+            .ToListAsync(ct);
+
+        db.ProductoLocales.AddRange(faltantes.Select(p =>
+            new ProductoLocal { ProductoId = p.Id, LocalId = localId, Precio = p.PrecioBase, Visible = true }));
+        await db.SaveChangesAsync(ct);
+        return new CartaCompletadaDto(faltantes.Count);
+    }
+
+    private async Task ExigirCategoriaActivaAsync(Guid categoriaId, CancellationToken ct)
+    {
+        var categoria = await db.Categorias.AsNoTracking()
+            .Where(c => c.Id == categoriaId)
+            .Select(c => new { c.Nombre, c.Activa })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Categoría", categoriaId);
+
+        if (!categoria.Activa)
+        {
+            throw new ReglaNegocioException($"La categoría '{categoria.Nombre}' está inactiva: actívala o elige otra.");
+        }
+    }
+
     private async Task AplicarAsync(Producto producto, GuardarProductoRequest request, bool esNuevo, CancellationToken ct)
     {
         var categoriaId = request.CategoriaId!.Value; // [Required] ya garantizó que viene
@@ -142,16 +191,7 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         // si una categoría se desactiva, sus productos tienen que poder seguir cambiando de precio.
         if (esNuevo || categoriaId != producto.CategoriaId)
         {
-            var categoria = await db.Categorias.AsNoTracking()
-                .Where(c => c.Id == categoriaId)
-                .Select(c => new { c.Nombre, c.Activa })
-                .FirstOrDefaultAsync(ct)
-                ?? throw new NoEncontradoException("Categoría", categoriaId);
-
-            if (!categoria.Activa)
-            {
-                throw new ReglaNegocioException($"La categoría '{categoria.Nombre}' está inactiva: actívala o elige otra.");
-            }
+            await ExigirCategoriaActivaAsync(categoriaId, ct);
         }
 
         var nombre = request.Nombre.Trim();

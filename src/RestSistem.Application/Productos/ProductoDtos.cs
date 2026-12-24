@@ -73,6 +73,15 @@ public sealed record PublicarProductoRequest
     public bool Visible { get; init; } = true;
 }
 
+/// <summary>CU-65: qué completar en la carta de una sede. Sin categoría, todas.</summary>
+public sealed record CompletarCartaRequest
+{
+    public Guid? CategoriaId { get; init; }
+}
+
+/// <summary>Cuántos productos se publicaron (0: a la sede no le faltaba ninguno).</summary>
+public sealed record CartaCompletadaDto(int Publicados);
+
 /// <summary>Filtros: ?buscar=lomo&amp;categoriaId=…&amp;soloActivos=true&amp;pagina=1&amp;tamano=20</summary>
 public sealed record ListarProductosQuery : PaginacionQuery
 {

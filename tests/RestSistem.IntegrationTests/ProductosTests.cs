@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using RestSistem.Application.Categorias;
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Productos;
+using RestSistem.Domain.Entities;
 using RestSistem.IntegrationTests.Infraestructura;
 
 namespace RestSistem.IntegrationTests;
@@ -278,6 +279,182 @@ public sealed class ProductosTests(ApiFactory api)
         var resp = await cocinero.PutAsJsonAsync(Sede(producto.Id, await api.LocalPrincipalIdAsync()), new { precio = 1.00m, visible = true });
 
         Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+    }
+
+    // ---------- CU-65 y RN-137: completar la carta de un local ----------
+
+    private static Task<HttpResponseMessage> CompletarAsync(HttpClient client, Guid localId, Guid? categoriaId = null) =>
+        client.PostAsJsonAsync($"{Ruta}/locales/{localId}/completar", new { categoriaId });
+
+    private static async Task<int> PublicadosAsync(HttpResponseMessage resp)
+    {
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        return (await resp.Content.ReadFromJsonAsync<CartaCompletadaDto>(Json.Opciones))!.Publicados;
+    }
+
+    private static async Task<ProductoSedeDto?> OfertaAsync(HttpClient client, Guid productoId, Guid localId) =>
+        (await client.GetFromJsonAsync<ProductoDetalleDto>($"{Ruta}/{productoId}", Json.Opciones))!
+            .Sedes.SingleOrDefault(s => s.LocalId == localId);
+
+    [Fact]
+    public async Task Completar_publica_lo_que_falta_al_precio_base()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var lomo = await CrearProductoAsync(client, await CrearCategoriaAsync(client)); // precio base 38.50
+        var causa = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
+        var localId = await api.CrearLocalAsync();
+        var otroLocal = await api.CrearLocalAsync();
+
+        var publicados = await PublicadosAsync(await CompletarAsync(client, localId));
+
+        // La BD se comparte: hay más productos activos que los dos de este test.
+        var esperados = await api.ConDbAsync(db => db.ProductoLocales.CountAsync(pl => pl.LocalId == localId));
+        Assert.Equal(esperados, publicados);
+        foreach (var producto in new[] { lomo, causa })
+        {
+            var oferta = await OfertaAsync(client, producto.Id, localId);
+            Assert.Equal(38.50m, oferta!.Precio);
+            Assert.True(oferta.Visible);
+            Assert.Null(await OfertaAsync(client, producto.Id, otroLocal));
+        }
+    }
+
+    [Fact]
+    public async Task Completar_solo_una_categoria()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var fondos = await CrearCategoriaAsync(client);
+        var lomo = await CrearProductoAsync(client, fondos);
+        var deOtra = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
+        var localId = await api.CrearLocalAsync();
+
+        // Estar en otro local no cuenta: a este le sigue faltando.
+        (await client.PutAsJsonAsync(Sede(lomo.Id, await api.CrearLocalAsync()), new { visible = true })).EnsureSuccessStatusCode();
+
+        Assert.Equal(1, await PublicadosAsync(await CompletarAsync(client, localId, fondos)));
+
+        Assert.NotNull(await OfertaAsync(client, lomo.Id, localId));
+        Assert.Null(await OfertaAsync(client, deOtra.Id, localId));
+    }
+
+    [Fact]
+    public async Task Completar_conserva_precio_visibilidad_y_agotado_de_lo_publicado()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var categoriaId = await CrearCategoriaAsync(client);
+        var publicado = await CrearProductoAsync(client, categoriaId);
+        await CrearProductoAsync(client, categoriaId);
+        var localId = await api.CrearLocalAsync();
+        await client.PutAsJsonAsync(Sede(publicado.Id, localId), new { precio = 45.00m, visible = false });
+        var hoy = new DateOnly(2026, 12, 24);
+        await api.ConDbAsync(async db =>
+        {
+            (await db.ProductoLocales.SingleAsync(pl => pl.ProductoId == publicado.Id && pl.LocalId == localId)).MarcarAgotado(hoy);
+            return await db.SaveChangesAsync();
+        });
+
+        Assert.Equal(1, await PublicadosAsync(await CompletarAsync(client, localId, categoriaId)));
+
+        var oferta = await api.ConDbAsync(db =>
+            db.ProductoLocales.AsNoTracking().SingleAsync(pl => pl.ProductoId == publicado.Id && pl.LocalId == localId));
+        Assert.Equal(45.00m, oferta.Precio);
+        Assert.False(oferta.Visible);
+        Assert.Equal(hoy, oferta.AgotadoEl);
+    }
+
+    [Fact]
+    public async Task Completar_omite_productos_y_categorias_inactivos()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var categoriaId = await CrearCategoriaAsync(client);
+        var retirado = await CrearProductoAsync(client, categoriaId);
+        await client.PutAsJsonAsync($"{Ruta}/{retirado.Id}", Producto(categoriaId, retirado.Nombre, activo: false));
+        var apagada = await CrearCategoriaAsync(client);
+        var deApagada = await CrearProductoAsync(client, apagada);
+        await api.ConDbAsync(db => db.Categorias.Where(c => c.Id == apagada).ExecuteUpdateAsync(s => s.SetProperty(c => c.Activa, false)));
+        var localId = await api.CrearLocalAsync();
+
+        await PublicadosAsync(await CompletarAsync(client, localId));
+
+        Assert.Null(await OfertaAsync(client, retirado.Id, localId));
+        Assert.Null(await OfertaAsync(client, deApagada.Id, localId));
+    }
+
+    [Fact]
+    public async Task Completar_dos_veces_no_publica_nada_nuevo()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var categoriaId = await CrearCategoriaAsync(client);
+        await CrearProductoAsync(client, categoriaId);
+        var localId = await api.CrearLocalAsync();
+
+        Assert.Equal(1, await PublicadosAsync(await CompletarAsync(client, localId, categoriaId)));
+        Assert.Equal(0, await PublicadosAsync(await CompletarAsync(client, localId, categoriaId)));
+    }
+
+    [Fact]
+    public async Task Completar_mientras_otro_publica_es_conflicto_y_no_guarda_nada()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var categoriaId = await CrearCategoriaAsync(client);
+        var chocado = await CrearProductoAsync(client, categoriaId);
+        var otro = await CrearProductoAsync(client, categoriaId);
+        var localId = await api.CrearLocalAsync();
+
+        // Otro dueño publicó uno pero su transacción aún no termina: completar no lo ve y su INSERT queda esperando.
+        var resp = await api.ConDbAsync(async db =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync();
+            db.ProductoLocales.Add(new ProductoLocal { ProductoId = chocado.Id, LocalId = localId, Precio = 50m });
+            await db.SaveChangesAsync();
+
+            var completar = CompletarAsync(client, localId, categoriaId);
+            var limite = DateTime.UtcNow.AddSeconds(20);
+            while (!completar.IsCompleted && await db.Database
+                       .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0)
+            {
+                Assert.True(DateTime.UtcNow < limite, "Completar nunca llegó a esperar a la otra transacción.");
+                await Task.Delay(50);
+            }
+
+            await transaccion.CommitAsync();
+            return await completar;
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+        Assert.Contains("al mismo tiempo", await resp.Content.ReadAsStringAsync());
+        Assert.Null(await OfertaAsync(client, otro.Id, localId));
+    }
+
+    [Fact]
+    public async Task Completar_en_local_o_categoria_inexistente_404()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await CompletarAsync(client, Guid.NewGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await CompletarAsync(client, await api.CrearLocalAsync(), Guid.NewGuid())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Completar_en_local_o_categoria_inactivos_422()
+    {
+        var client = await api.CrearClienteAutenticadoAsync();
+        var cerrado = await api.CrearLocalAsync();
+        await api.ConDbAsync(db => db.Locales.Where(l => l.Id == cerrado).ExecuteUpdateAsync(s => s.SetProperty(l => l.Activo, false)));
+        var apagada = await CrearCategoriaAsync(client, activa: false);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CompletarAsync(client, cerrado)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await CompletarAsync(client, await api.CrearLocalAsync(), apagada)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Administrador_de_local_no_completa_la_carta_403()
+    {
+        // RN-21: la carta la deciden los dueños (carta.gestionar).
+        var adminLocal = await api.CrearClientePersonalAsync("Administrador de local");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await CompletarAsync(adminLocal, await api.LocalPrincipalIdAsync())).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await CompletarAsync(api.CreateClient(), await api.LocalPrincipalIdAsync())).StatusCode);
     }
 
     // ---------- RN-18: nombre único ----------

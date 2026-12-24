@@ -105,7 +105,7 @@ Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligat
 ## Dominio (roles)
 
 `Admin` (todo), `Mesero` (mesas y pedidos), `Cocinero` (cola de cocina), `Cajero` (cobros y cierre de caja).
-Hechos: Acceso (locales, roles, permisos, personal), Carta (categorías, productos, publicación por sede, `GET /api/carta`, agotado hoy),
+Hechos: Acceso (locales, roles, permisos, personal), Carta (categorías, productos, publicación por sede y completar la carta de un local (RN-137), `GET /api/carta`, agotado hoy),
 Salón y pedidos (mesas, tomar pedido, platos, ver, pedir cuenta, cancelar, descuento, concurrencia), Cocina (cola, pase, avanzar y entregar platos)
 Delivery (`/api/delivery`: registrar, panel, corregir, despachar, entregado o fallido) y Caja (`/api/caja/turnos`: abrir, mi turno, cerrar
 con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas; `/pagos/{pagoId}/anular`

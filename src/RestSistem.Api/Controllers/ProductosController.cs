@@ -59,6 +59,19 @@ public sealed class ProductosController(IProductoService productos) : Controller
     public async Task<ProductoDetalleDto> Publicar(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct) =>
         await productos.PublicarAsync(id, localId, request, ct);
 
+    /// <summary>
+    /// CU-65: publica en la sede, al precio base, todos los productos activos que le faltan (o los de una categoría).
+    /// No toca lo ya publicado (RN-137).
+    /// </summary>
+    [HttpPost("locales/{localId:guid}/completar")]
+    [ProducesResponseType<CartaCompletadaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<CartaCompletadaDto> CompletarCarta(Guid localId, CompletarCartaRequest request, CancellationToken ct) =>
+        await productos.CompletarCartaAsync(localId, request, ct);
+
     /// <summary>CU-12: retira el producto de esa sede (deja de existir allí; el catálogo maestro no cambia).</summary>
     [HttpDelete("{id:guid}/locales/{localId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

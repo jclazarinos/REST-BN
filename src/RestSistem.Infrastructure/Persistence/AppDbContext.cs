@@ -95,6 +95,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         // RN-45: dos cajeros emitieron a la vez una boleta o factura para la misma cuenta.
         ["ux_comprobantes_cuenta_vigente"] = "La cuenta ya tiene una boleta o factura vigente: anúlala para emitir otra.",
 
+        // RN-137: dos dueños publicaron a la vez el mismo producto en el mismo local.
+        ["pk_producto_locales"] = "Otra persona publicó productos en ese local al mismo tiempo. Inténtalo de nuevo.",
+
         // RN-89: dos dueños registraron a la vez la misma serie, o el mismo tipo en un local.
         ["ix_series_comprobante_serie"] = "Esa serie ya está registrada.",
         ["ix_series_comprobante_local_id_tipo"] = "El local ya tiene una serie de ese tipo.",
