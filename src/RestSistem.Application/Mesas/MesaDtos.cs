@@ -8,7 +8,7 @@ namespace RestSistem.Application.Mesas;
 /// Una mesa del salón con su estado del momento. Ocupada se deriva (RN-25): es ocupada si tiene un pedido
 /// Abierto o PorCobrar, y PedidoActivoId es ese pedido (para abrirlo directo desde el plano del salón).
 /// PedidoActivo es su resumen (RN-119), solo si quien consulta puede ver ese pedido (RN-32: propio, o con
-/// pedidos.ver_todos); si no, null aunque la mesa esté ocupada.
+/// pedidos.ver_todos); si no, null aunque la mesa esté ocupada. ProximaReserva (RN-146): un aviso, no un bloqueo.
 /// </summary>
 public sealed record MesaDto(
     Guid Id,
@@ -17,7 +17,8 @@ public sealed record MesaDto(
     string? Zona,
     bool Activa,
     Guid? PedidoActivoId,
-    PedidoActivoMesaDto? PedidoActivo)
+    PedidoActivoMesaDto? PedidoActivo,
+    ProximaReservaMesaDto? ProximaReserva)
 {
     public bool Ocupada => PedidoActivoId is not null;
 }
@@ -34,6 +35,12 @@ public sealed record PedidoActivoMesaDto(
     string Mesero,
     decimal Total,
     int PlatosListos);
+
+/// <summary>
+/// RN-146: la reserva activa que empieza pronto en la mesa, o que ya empezó y sigue esperando. Sin nombre ni teléfono:
+/// el plano lo ve personal sin reservas.gestionar. Inicio en UTC.
+/// </summary>
+public sealed record ProximaReservaMesaDto(DateTime Inicio, int Personas);
 
 /// <summary>Sirve para crear y para actualizar. Para "retirar" una mesa se envía activa: false (no hay borrado).</summary>
 public sealed record GuardarMesaRequest

@@ -28,7 +28,7 @@ internal sealed class AuthService(
     private const string LocalAjeno = "No tienes acceso a ese local.";
 
     /// <summary>Local en el que el usuario puede trabajar. RolId es null para super admin.</summary>
-    private sealed record LocalDisponible(Guid Id, string Nombre, Guid? RolId, string? RolNombre, bool DeliveryHabilitado);
+    private sealed record LocalDisponible(Guid Id, string Nombre, Guid? RolId, string? RolNombre, bool DeliveryHabilitado, bool ReservasHabilitadas);
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct)
     {
@@ -170,14 +170,14 @@ internal sealed class AuthService(
             return await db.Locales.AsNoTracking()
                 .Where(l => l.Activo)
                 .OrderBy(l => l.Nombre)
-                .Select(l => new LocalDisponible(l.Id, l.Nombre, null, null, l.DeliveryHabilitado))
+                .Select(l => new LocalDisponible(l.Id, l.Nombre, null, null, l.DeliveryHabilitado, l.ReservasHabilitadas))
                 .ToListAsync(ct);
         }
 
         return await db.UsuarioLocales.AsNoTracking()
             .Where(ul => ul.UsuarioId == usuario.Id && ul.Activo && ul.Local.Activo)
             .OrderBy(ul => ul.Local.Nombre)
-            .Select(ul => new LocalDisponible(ul.LocalId, ul.Local.Nombre, ul.RolId, ul.Rol.Nombre, ul.Local.DeliveryHabilitado))
+            .Select(ul => new LocalDisponible(ul.LocalId, ul.Local.Nombre, ul.RolId, ul.Rol.Nombre, ul.Local.DeliveryHabilitado, ul.Local.ReservasHabilitadas))
             .ToListAsync(ct);
     }
 
@@ -210,7 +210,7 @@ internal sealed class AuthService(
         });
         await db.SaveChangesAsync(ct);
 
-        static LocalDisponibleDto Dto(LocalDisponible l) => new(l.Id, l.Nombre, l.RolNombre, l.DeliveryHabilitado);
+        static LocalDisponibleDto Dto(LocalDisponible l) => new(l.Id, l.Nombre, l.RolNombre, l.DeliveryHabilitado, l.ReservasHabilitadas);
 
         return new AuthResponse(
             acceso.Token,

@@ -47,7 +47,7 @@ public sealed class ReservasController(IReservaService reservas) : ControllerBas
         return CreatedAtRoute(nameof(ObtenerReserva), new { id = creada.Id }, creada);
     }
 
-    /// <summary>CU-41: reemplaza los datos de una reserva Pendiente o Confirmada (RN-109).</summary>
+    /// <summary>CU-41: reemplaza los datos de una reserva Pendiente o Confirmada (RN-109). Exige la version leída (RN-144).</summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<ReservaDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -55,7 +55,7 @@ public sealed class ReservasController(IReservaService reservas) : ControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ReservaDto> Actualizar(Guid id, GuardarReservaRequest request, CancellationToken ct) =>
+    public async Task<ReservaDto> Actualizar(Guid id, ActualizarReservaRequest request, CancellationToken ct) =>
         await reservas.ActualizarAsync(id, request, ct);
 
     /// <summary>CU-55: Pendiente → Confirmada.</summary>

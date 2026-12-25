@@ -469,12 +469,12 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   | motivo_cancelacion | varchar(200) NULL | solo en `Cancelada` |
   | pedido_id | uuid NULL FK → pedidos (Restrict) | el pedido que abrió la llegada (RN-111) |
   | creado_en, actualizado_en | timestamptz | auditoría |
-  | xmin (sistema) | xid | concurrencia optimista, como `pedidos` |
+  | xmin (sistema) | xid | concurrencia optimista, como `pedidos`; viaja como `version` y el PUT la exige (RN-144) |
 
   - **RN-108:** restricción de exclusión `ex_reservas_mesa_horario`: `EXCLUDE USING gist (mesa_id WITH =, tstzrange(inicio, fin, '[)') WITH &&) WHERE (mesa_id IS NOT NULL AND estado IN ('Pendiente','Confirmada'))`. Requiere la extensión `btree_gist`. Se escribe a mano en la migración, porque EF no sabe declararla, y su violación (23P01) responde 409.
   - CHECKs: `ck_reservas_personas`, `ck_reservas_rango` (fin > inicio), `ck_reservas_motivo` y `ck_reservas_atendida_con_pedido` ((estado = 'Atendida') = (pedido_id IS NOT NULL)).
   - Índice (local_id, inicio) para la agenda del día.
-  - **Llegada:** abre el pedido de Salón en la mesa, con el cliente, en el mismo `SaveChanges` que deja la reserva `Atendida`.
+  - **Llegada:** abre el pedido de Salón en la mesa, con el cliente, en el mismo `SaveChanges` que deja la reserva `Atendida`. Solo desde el día de la reserva, en fecha de Lima (RN-145).
 
 Solo agregan tablas nuevas y columnas NULL. ✅ Fase 2 completa. Se pueden incorporar después sin romper nada.
 

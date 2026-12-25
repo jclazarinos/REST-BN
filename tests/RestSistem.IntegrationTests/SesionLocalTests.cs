@@ -116,6 +116,21 @@ public sealed class SesionLocalTests(ApiFactory api)
         Assert.Equal(habilitado, superAdmin.LocalesDisponibles.Single(l => l.Id == localId).DeliveryHabilitado);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_sesion_dice_si_el_local_tiene_reservas(bool habilitadas)
+    {
+        var localId = await api.CrearLocalAsync(deliveryHabilitado: !habilitadas, reservasHabilitadas: habilitadas);
+        var email = await api.CrearPersonalAsync("Cajero", localId);
+
+        var personal = await ApiFactory.LoginAsync(api.CreateClient(), email, ApiFactory.PasswordPersonal);
+        var superAdmin = await ApiFactory.LoginAsync(api.CreateClient(), ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        Assert.Equal(habilitadas, personal.Local!.ReservasHabilitadas);
+        Assert.Equal(habilitadas, superAdmin.LocalesDisponibles.Single(l => l.Id == localId).ReservasHabilitadas);
+    }
+
     [Fact]
     public async Task Cambiar_local_y_refresh_traen_el_delivery_actual()
     {

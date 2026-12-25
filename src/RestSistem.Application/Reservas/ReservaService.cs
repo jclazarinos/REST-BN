@@ -13,7 +13,7 @@ public interface IReservaService
     Task<IReadOnlyList<ReservaDto>> ListarAsync(ListarReservasQuery query, CancellationToken ct);
     Task<ReservaDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<ReservaDto> CrearAsync(GuardarReservaRequest request, CancellationToken ct);
-    Task<ReservaDto> ActualizarAsync(Guid id, GuardarReservaRequest request, CancellationToken ct);
+    Task<ReservaDto> ActualizarAsync(Guid id, ActualizarReservaRequest request, CancellationToken ct);
     Task<ReservaDto> ConfirmarAsync(Guid id, CancellationToken ct);
     Task<ReservaDto> CancelarAsync(Guid id, CancelarReservaRequest request, CancellationToken ct);
     Task<ReservaDto> MarcarNoAsistioAsync(Guid id, CancellationToken ct);
@@ -77,9 +77,22 @@ internal sealed class ReservaService(
         return await ObtenerAsync(reserva.Id, ct);
     }
 
-    public async Task<ReservaDto> ActualizarAsync(Guid id, GuardarReservaRequest request, CancellationToken ct)
+    public async Task<ReservaDto> ActualizarAsync(Guid id, ActualizarReservaRequest request, CancellationToken ct)
     {
-        var reserva = await CargarAsync(id, ct);
+        var leida = await DelLocal().Where(r => r.Id == id)
+            .Select(r => new { Reserva = r, Version = EF.Property<uint>(r, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Reserva", id);
+        var reserva = leida.Reserva;
+
+        // RN-144: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leida.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó esta reserva después de que la abriste. Vuelve a cargarla e intenta de nuevo.");
+        }
+
         var datos = await DatosAsync(reserva.LocalId, request, excepto: id, ct);
 
         reserva.Editar(datos, Ahora());
@@ -109,10 +122,17 @@ internal sealed class ReservaService(
 
         var reserva = await CargarAsync(id, ct);
 
-        // Antes de pedir un número del día: así una reserva cerrada no deja un número sin usar.
+        // RN-145 y estado, antes de pedir un número del día: así una reserva cerrada no deja un número sin usar.
         if (!reserva.EstaActiva)
         {
             throw new ReglaNegocioException($"La reserva está {reserva.Estado}: ya no se puede registrar su llegada.");
+        }
+
+        // RN-145: abriría hoy un pedido y cerraría sin vuelta atrás una reserva futura. Llegar temprano ese día sí vale.
+        var dia = HoraLocal.ALima(reserva.Inicio).Fecha;
+        if (reloj.HoyEnLima() < dia)
+        {
+            throw new ReglaNegocioException($"La reserva es para el {dia:dd/MM/yyyy}: su llegada se registra desde ese día.");
         }
 
         var mesaId = request.MesaId ?? reserva.MesaId
@@ -233,21 +253,24 @@ internal sealed class ReservaService(
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 
+    /// <summary>La versión (xmin) es una propiedad sombra, como en Clientes. La configura ReservaConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
     /// <summary>Lo que se lee de la BD; la fecha y hora de Lima se calculan después, en memoria.</summary>
     private sealed record Fila(
         Guid Id, Guid ClienteId, string Cliente, string? ClienteTelefono, Guid? MesaId, int? MesaNumero, DateTime Inicio,
         DateTime Fin, int Personas, EstadoReserva Estado, string? Nota, string? MotivoCancelacion, Guid? PedidoId,
-        DateTime CreadoEn);
+        DateTime CreadoEn, uint Version);
 
     private static IQueryable<Fila> Proyectar(IQueryable<Reserva> reservas) =>
         reservas.AsNoTracking().Select(r => new Fila(r.Id, r.ClienteId, r.Cliente.Nombres, r.Cliente.Telefono, r.MesaId,
             r.Mesa != null ? r.Mesa.Numero : null, r.Inicio, r.Fin, r.Personas, r.Estado, r.Nota, r.MotivoCancelacion,
-            r.PedidoId, r.CreadoEn));
+            r.PedidoId, r.CreadoEn, EF.Property<uint>(r, PropiedadVersion)));
 
     private static ReservaDto Dto(Fila f)
     {
         var (fecha, hora) = HoraLocal.ALima(f.Inicio);
         return new ReservaDto(f.Id, f.ClienteId, f.Cliente, f.ClienteTelefono, f.MesaId, f.MesaNumero, fecha, hora,
-            f.Inicio, f.Fin, f.Personas, f.Estado, f.Nota, f.MotivoCancelacion, f.PedidoId, f.CreadoEn);
+            f.Inicio, f.Fin, f.Personas, f.Estado, f.Nota, f.MotivoCancelacion, f.PedidoId, f.CreadoEn, f.Version);
     }
 }
