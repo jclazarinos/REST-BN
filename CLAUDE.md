@@ -118,7 +118,7 @@ empresa emisora única en `/api/empresa` con `locales.gestionar`, copiada en cad
 DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
 y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
 Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
-para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza) y Promociones (`/api/promociones` con
+para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza; el PUT exige la `version` leída, 409 si cambió, RN-142) y Promociones (`/api/promociones` con
 `promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público, con `situacion` (RN-141) y `usada`; `PUT /api/pedidos/{id}/cliente` y
 `/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él) y Reservas
 (`/api/reservas` con `reservas.gestionar`: agenda del día en hora de Lima, confirmar, cancelar, no asistió y llegada, que abre el pedido de

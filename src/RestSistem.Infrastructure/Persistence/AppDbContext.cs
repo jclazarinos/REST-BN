@@ -138,9 +138,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // RN-73 (y RN-86, RN-109): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
+            // RN-73 (y RN-86, RN-109, RN-142): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
             // una transacción): hay que recargar y volver a decidir con los datos actuales.
-            var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva" : "este pedido";
+            var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva"
+                : ex.Entries.Any(e => e.Entity is Cliente) ? "este cliente"
+                : "este pedido";
             throw new ConflictoException(
                 $"Otra persona modificó {que} al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
         }

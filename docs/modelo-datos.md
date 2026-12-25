@@ -421,7 +421,7 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   | tipo_doc | varchar(10) NULL | `DNI` / `RUC` / `CE`; NULL = sin documento |
   | num_doc | varchar(15) NULL | formato según su tipo (RUC con verificador) |
   | nombres | varchar(200) | con DNI/RUC y sin nombre, se completa con la consulta (RN-102) |
-  | telefono, email | varchar(20) / varchar(150) NULL | email en minúsculas |
+  | telefono, email | varchar(20) / varchar(150) NULL | teléfono sin espacios, guiones ni paréntesis (RN-143); email en minúsculas |
   | fecha_nacimiento | date NULL | solo con consentimiento (RN-99) |
   | acepta_promociones | boolean | `false` por defecto; solo se marca a pedido del cliente |
   | consentimiento_en | timestamptz NULL | cuándo aceptó (RN-99) |
@@ -429,6 +429,7 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   | usuario_id | uuid NULL FK → usuarios (SET NULL) | solo un `Colaborador` (RN-100) |
   | creado_en, actualizado_en | timestamptz | auditoría |
 
+  - Concurrencia: `xmin` (columna de sistema) es la `version` de la ficha; el PUT la exige y responde 409 si cambió (RN-142, migración `ConcurrenciaCliente`, sin cambios en la tabla).
   - Índices únicos parciales: `ux_clientes_documento` (tipo_doc, num_doc) `WHERE num_doc IS NOT NULL` (RN-54) y `ux_clientes_usuario` (usuario_id) `WHERE usuario_id IS NOT NULL` (RN-100). Ambos responden 409.
   - CHECK: `ck_clientes_usuario_colaborador` (usuario_id solo en un colaborador), `ck_clientes_consentimiento` (aceptar promociones exige `consentimiento_en`; sin aceptarlas no hay `fecha_nacimiento`) y `ck_clientes_documento` (tipo y número van juntos).
   - **Ley 29733:** un cliente no se borra; se **anonimiza** (`POST /api/clientes/{id}/anonimizar`). El nombre pasa a "Cliente anonimizado" y se vacían el documento, el contacto, la fecha de nacimiento, el consentimiento y el usuario. La fila queda para que pedidos, comprobantes y reservas sigan cuadrando, y el documento queda libre.

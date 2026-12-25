@@ -13,7 +13,7 @@ public interface IClienteService
     Task<ResultadoPaginado<ClienteDto>> ListarAsync(ListarClientesQuery query, CancellationToken ct);
     Task<ClienteDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<ClienteDto> CrearAsync(GuardarClienteRequest request, CancellationToken ct);
-    Task<ClienteDto> ActualizarAsync(Guid id, GuardarClienteRequest request, CancellationToken ct);
+    Task<ClienteDto> ActualizarAsync(Guid id, ActualizarClienteRequest request, CancellationToken ct);
     Task<ClienteDto> AnonimizarAsync(Guid id, CancellationToken ct);
 }
 
@@ -41,24 +41,22 @@ internal sealed class ClienteService(IAppDbContext db, ConsultaDocumentoService 
         if (!string.IsNullOrWhiteSpace(query.Buscar))
         {
             var texto = query.Buscar.Trim().ToLower();
+            // RN-143: los separadores se ignoran también en lo guardado, por los teléfonos anteriores a la regla.
+            // Sin nada que comparar ("-"), el teléfono no se mira: Contains("") los devolvería todos.
+            var telefono = Cliente.NormalizarTelefono(texto);
             q = q.Where(c => c.Nombres.ToLower().Contains(texto)
                 || (c.NumDoc != null && c.NumDoc.ToLower().StartsWith(texto))
-                || (c.Telefono != null && c.Telefono.Contains(texto)));
+                || (telefono != null && c.Telefono != null && c.Telefono.Replace(" ", "").Replace("-", "")
+                    .Replace("(", "").Replace(")", "").Contains(telefono)));
         }
 
-        return await q
-            .OrderBy(c => c.Nombres)
-            .ThenBy(c => c.Id)
-            .Select(c => new ClienteDto(c.Id, c.Tipo, c.TipoDoc, c.NumDoc, c.Nombres, c.Telefono, c.Email,
-                c.FechaNacimiento, c.AceptaPromociones, c.ConsentimientoEn, c.UsuarioId, c.AnonimizadoEn != null, c.CreadoEn))
-            .PaginarAsync(query, ct);
+        return await Proyectar(q.OrderBy(c => c.Nombres).ThenBy(c => c.Id)).PaginarAsync(query, ct);
     }
 
     public async Task<ClienteDto> ObtenerAsync(Guid id, CancellationToken ct)
     {
-        var cliente = await db.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct)
+        return await Proyectar(db.Clientes.AsNoTracking().Where(c => c.Id == id)).FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Cliente", id);
-        return ClienteDto.Desde(cliente);
     }
 
     public async Task<ClienteDto> CrearAsync(GuardarClienteRequest request, CancellationToken ct)
@@ -69,17 +67,28 @@ internal sealed class ClienteService(IAppDbContext db, ConsultaDocumentoService 
         var cliente = Cliente.Registrar(ficha, Ahora());
         db.Clientes.Add(cliente);
         await db.SaveChangesAsync(ct);
-        return ClienteDto.Desde(cliente);
+        return await ObtenerAsync(cliente.Id, ct);
     }
 
-    public async Task<ClienteDto> ActualizarAsync(Guid id, GuardarClienteRequest request, CancellationToken ct)
+    public async Task<ClienteDto> ActualizarAsync(Guid id, ActualizarClienteRequest request, CancellationToken ct)
     {
-        var cliente = await db.Clientes.FirstOrDefaultAsync(c => c.Id == id, ct)
+        var leido = await db.Clientes.Where(c => c.Id == id)
+            .Select(c => new { Cliente = c, Version = EF.Property<uint>(c, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Cliente", id);
+        var cliente = leido.Cliente;
         if (cliente.EstaAnonimizado)
         {
             // Antes de consultar el documento: no gastar una consulta pagada en una ficha que no se puede editar.
             throw new ReglaNegocioException("El cliente fue anonimizado: sus datos ya no se pueden editar.");
+        }
+
+        // RN-142: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leido.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó esta ficha después de que la abriste. Vuelve a cargarla e intenta de nuevo.");
         }
 
         var ficha = await FichaAsync(request, ct);
@@ -87,7 +96,7 @@ internal sealed class ClienteService(IAppDbContext db, ConsultaDocumentoService 
 
         cliente.Actualizar(ficha, Ahora());
         await db.SaveChangesAsync(ct);
-        return ClienteDto.Desde(cliente);
+        return await ObtenerAsync(id, ct);
     }
 
     public async Task<ClienteDto> AnonimizarAsync(Guid id, CancellationToken ct)
@@ -97,8 +106,17 @@ internal sealed class ClienteService(IAppDbContext db, ConsultaDocumentoService 
 
         cliente.Anonimizar(Ahora());
         await db.SaveChangesAsync(ct);
-        return ClienteDto.Desde(cliente);
+        return await ObtenerAsync(id, ct);
     }
+
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura ClienteConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
+    private IQueryable<ClienteDto> Proyectar(IQueryable<Cliente> clientes) =>
+        clientes.Select(c => new ClienteDto(c.Id, c.Tipo, c.TipoDoc, c.NumDoc, c.Nombres, c.Telefono, c.Email,
+            c.FechaNacimiento, c.AceptaPromociones, c.ConsentimientoEn, c.UsuarioId,
+            db.Usuarios.Where(u => u.Id == c.UsuarioId).Select(u => u.Nombre).FirstOrDefault(),
+            c.AnonimizadoEn != null, c.CreadoEn, EF.Property<uint>(c, PropiedadVersion)));
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 

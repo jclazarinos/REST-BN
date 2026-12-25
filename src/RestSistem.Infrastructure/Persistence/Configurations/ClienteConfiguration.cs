@@ -10,6 +10,9 @@ internal sealed class ClienteConfiguration : IEntityTypeConfiguration<Cliente>
     internal const string IndiceDocumento = "ux_clientes_documento";
     internal const string IndiceUsuario = "ux_clientes_usuario";
 
+    /// <summary>Nombre de la propiedad sombra de concurrencia (RN-142), como en Pedido. ClienteService la lee por este nombre.</summary>
+    internal const string VersionCliente = "Version";
+
     public void Configure(EntityTypeBuilder<Cliente> builder)
     {
         // Sin local_id: la cartera es global (el mismo cliente en todas las sedes).
@@ -25,6 +28,9 @@ internal sealed class ClienteConfiguration : IEntityTypeConfiguration<Cliente>
             // RN-54: tipo y número de documento van juntos.
             t.HasCheckConstraint("ck_clientes_documento", "(tipo_doc IS NULL) = (num_doc IS NULL)");
         });
+
+        // RN-142: la ficha se guarda con la versión leída; si cambió, 409.
+        builder.Property<uint>(VersionCliente).IsRowVersion();
 
         builder.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(20);
         builder.Property(c => c.TipoDoc).HasConversion<string>().HasMaxLength(10);

@@ -5,7 +5,11 @@ using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Clientes;
 
-/// <summary>Un cliente anonimizado (RN-101) se sigue viendo: sin datos personales y con Anonimizado = true.</summary>
+/// <summary>
+/// Un cliente anonimizado (RN-101) se sigue viendo: sin datos personales y con Anonimizado = true.
+/// Usuario: el nombre del usuario vinculado (RN-100), para quien no puede ver la lista de usuarios.
+/// Version: se devuelve tal cual al guardar (RN-142).
+/// </summary>
 public sealed record ClienteDto(
     Guid Id,
     TipoCliente Tipo,
@@ -18,19 +22,17 @@ public sealed record ClienteDto(
     bool AceptaPromociones,
     DateTime? ConsentimientoEn,
     Guid? UsuarioId,
+    string? Usuario,
     bool Anonimizado,
-    DateTime CreadoEn)
-{
-    public static ClienteDto Desde(Cliente c) => new(c.Id, c.Tipo, c.TipoDoc, c.NumDoc, c.Nombres, c.Telefono, c.Email,
-        c.FechaNacimiento, c.AceptaPromociones, c.ConsentimientoEn, c.UsuarioId, c.EstaAnonimizado, c.CreadoEn);
-}
+    DateTime CreadoEn,
+    uint Version);
 
 /// <summary>
 /// POST y PUT (el PUT reemplaza la ficha completa). Forma (400): el documento con el formato de su tipo (RN-54) y el
 /// nombre, que solo puede faltar con DNI o RUC porque entonces se autocompleta (RN-102). Las reglas de negocio
 /// (consentimiento, colaborador) son 422 y las decide la entidad.
 /// </summary>
-public sealed record GuardarClienteRequest : IValidatableObject
+public record GuardarClienteRequest : IValidatableObject
 {
     public TipoCliente Tipo { get; init; } = TipoCliente.Cliente;
 
@@ -87,9 +89,20 @@ public sealed record GuardarClienteRequest : IValidatableObject
     }
 }
 
+/// <summary>
+/// PUT: la ficha completa más la versión que se leyó (RN-142). Sin ella, una copia vieja podría reactivar un
+/// consentimiento que el cliente ya retiró.
+/// </summary>
+public sealed record ActualizarClienteRequest : GuardarClienteRequest
+{
+    /// <summary>uint? + [Required]: un cuerpo sin versión responde 400 en vez de compararse con 0.</summary>
+    [Required]
+    public uint? Version { get; init; }
+}
+
 public sealed record ListarClientesQuery : PaginacionQuery
 {
-    /// <summary>Parte del nombre, el documento o el teléfono.</summary>
+    /// <summary>Parte del nombre, el documento o el teléfono (con o sin separadores, RN-143).</summary>
     [StringLength(100)]
     public string? Buscar { get; init; }
 

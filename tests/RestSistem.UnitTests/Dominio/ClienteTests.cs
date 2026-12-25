@@ -81,6 +81,25 @@ public sealed class ClienteTests
         Assert.Throws<ReglaDominioException>(() => Cliente.Registrar(Ficha(nombres: "  "), Ahora));
     }
 
+    // ---------- Teléfono (RN-143) ----------
+
+    [Theory]
+    [InlineData("987 654 321", "987654321")]
+    [InlineData(" (01) 444-5555 ", "014445555")]
+    [InlineData("+51 987654321", "+51987654321")]
+    [InlineData(" - ", null)]
+    [InlineData(null, null)]
+    public void Telefono_se_guarda_sin_separadores(string? escrito, string? guardado)
+    {
+        Assert.Equal(guardado, Cliente.Registrar(Ficha(telefono: escrito), Ahora).Telefono);
+    }
+
+    [Fact]
+    public void Telefono_de_solo_separadores_no_sirve_de_contacto()
+    {
+        Assert.Throws<ReglaDominioException>(() => Cliente.Registrar(Ficha(telefono: "--", aceptaPromociones: true), Ahora));
+    }
+
     // ---------- Consentimiento (RN-99) ----------
 
     [Fact]
