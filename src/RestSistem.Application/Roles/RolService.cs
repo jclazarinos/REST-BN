@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Domain.Entities;
+using RestSistem.Domain.Seguridad;
 
 namespace RestSistem.Application.Roles;
 
@@ -12,7 +13,8 @@ public sealed record PermisoDto(string Codigo, string Modulo, string Descripcion
 
 /// <summary>
 /// Un rol con sus permisos. Asignaciones = cuántas personas lo tienen en algún local. Codigo: la identidad estable de un
-/// rol base ("cajero"), aunque lo renombren; null en los roles propios (RN-112).
+/// rol base ("cajero"), aunque lo renombren; null en los roles propios (RN-112). Version: se devuelve tal cual al guardar
+/// (RN-148).
 /// </summary>
 public sealed record RolDto(
     Guid Id,
@@ -21,9 +23,10 @@ public sealed record RolDto(
     bool EsSistema,
     string? Codigo,
     IReadOnlyList<string> Permisos,
-    int Asignaciones);
+    int Asignaciones,
+    uint Version);
 
-public sealed record GuardarRolRequest
+public record GuardarRolRequest
 {
     [Required, StringLength(Rol.NombreMaxLength, MinimumLength = 2)]
     public required string Nombre { get; init; }
@@ -36,21 +39,29 @@ public sealed record GuardarRolRequest
     public required IReadOnlyList<string> Permisos { get; init; }
 }
 
+public sealed record ActualizarRolRequest : GuardarRolRequest
+{
+    /// <summary>La versión que devolvió el rol al abrirlo (RN-148). Si alguien lo cambió después, 409.</summary>
+    [Required]
+    public uint? Version { get; init; }
+}
+
 public interface IRolService
 {
     Task<IReadOnlyList<PermisoDto>> CatalogoPermisosAsync(CancellationToken ct);
     Task<IReadOnlyList<RolDto>> ListarAsync(CancellationToken ct);
     Task<RolDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<RolDto> CrearAsync(GuardarRolRequest request, CancellationToken ct);
-    Task<RolDto> ActualizarAsync(Guid id, GuardarRolRequest request, CancellationToken ct);
+    Task<RolDto> ActualizarAsync(Guid id, ActualizarRolRequest request, CancellationToken ct);
     Task EliminarAsync(Guid id, CancellationToken ct);
 }
 
 /// <summary>
 /// Los roles son datos de los dueños: se crean, se renombran y se les cambian permisos.
-/// Los permisos, en cambio, solo se ELIGEN del catálogo (no se inventan desde la API).
+/// Los permisos, en cambio, solo se ELIGEN del catálogo (no se inventan desde la API), y nadie gestiona un rol con más
+/// permisos que los suyos (RN-147).
 /// </summary>
-internal sealed class RolService(IAppDbContext db) : IRolService
+internal sealed class RolService(IAppDbContext db, IUsuarioActual actual) : IRolService
 {
     public async Task<IReadOnlyList<PermisoDto>> CatalogoPermisosAsync(CancellationToken ct) =>
         await db.Permisos.AsNoTracking()
@@ -67,6 +78,8 @@ internal sealed class RolService(IAppDbContext db) : IRolService
 
     public async Task<RolDto> CrearAsync(GuardarRolRequest request, CancellationToken ct)
     {
+        ExigirPermisosPropios("crear", request.Permisos);
+
         var rol = new Rol { Nombre = "" };
         await AplicarAsync(rol, request, ct);
         db.Roles.Add(rol);
@@ -74,19 +87,40 @@ internal sealed class RolService(IAppDbContext db) : IRolService
         return await ObtenerAsync(rol.Id, ct);
     }
 
-    public async Task<RolDto> ActualizarAsync(Guid id, GuardarRolRequest request, CancellationToken ct)
+    public async Task<RolDto> ActualizarAsync(Guid id, ActualizarRolRequest request, CancellationToken ct)
     {
-        var rol = await db.Roles.Include(r => r.Permisos).FirstOrDefaultAsync(r => r.Id == id, ct)
+        var leido = await db.Roles.Include(r => r.Permisos).ThenInclude(rp => rp.Permiso)
+            .Where(r => r.Id == id)
+            .Select(r => new { Rol = r, Version = EF.Property<uint>(r, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Rol", id);
+        var rol = leido.Rol;
+        var anteriores = rol.Permisos.Select(rp => rp.Permiso.Codigo).ToList();
+        ExigirPermisosPropios("editar", anteriores.Union(request.Permisos));
+
+        // RN-148: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leido.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó este rol después de que lo abriste. Vuelve a cargarlo e intenta de nuevo.");
+        }
+
         await AplicarAsync(rol, request, ct);
+        if (anteriores.Contains(Permisos.CajaOperar) && !rol.Permisos.Any(rp => rp.Permiso.Codigo == Permisos.CajaOperar))
+        {
+            await ExigirCajasCerradasAsync(rol, ct);
+        }
+
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(rol.Id, ct);
     }
 
     public async Task EliminarAsync(Guid id, CancellationToken ct)
     {
-        var rol = await db.Roles.FirstOrDefaultAsync(r => r.Id == id, ct)
+        var rol = await db.Roles.Include(r => r.Permisos).ThenInclude(rp => rp.Permiso).FirstOrDefaultAsync(r => r.Id == id, ct)
             ?? throw new NoEncontradoException("Rol", id);
+        ExigirPermisosPropios("eliminar", rol.Permisos.Select(rp => rp.Permiso.Codigo));
 
         if (rol.EsSistema)
         {
@@ -101,6 +135,40 @@ internal sealed class RolService(IAppDbContext db) : IRolService
 
         db.Roles.Remove(rol); // cascade borra sus rol_permisos
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// RN-147, anti-escalada: la misma regla que al asignar un rol. Sin ella, quien solo gestiona roles se daría
+    /// cualquier permiso editando el suyo. Al editar cuentan los que tenía y los que tendrá.
+    /// </summary>
+    private void ExigirPermisosPropios(string accion, IEnumerable<string> permisos)
+    {
+        var ajenos = permisos.Where(p => !actual.TienePermiso(p)).Distinct().Order().ToList();
+        if (ajenos.Count > 0)
+        {
+            throw new AccesoDenegadoException(
+                $"No puedes {accion} un rol con permisos que tú no tienes: {string.Join(", ", ajenos)}.");
+        }
+    }
+
+    /// <summary>
+    /// RN-149: el mismo cuidado que RN-139 al cambiarle el rol a una persona. Solo el cajero cierra su turno: si su rol
+    /// pierde caja.operar con la caja abierta, quedaría abierta para siempre.
+    /// </summary>
+    private async Task ExigirCajasCerradasAsync(Rol rol, CancellationToken ct)
+    {
+        var abierto = await db.TurnosCaja.AsNoTracking()
+            .Where(t => t.CerradoEn == null
+                && db.UsuarioLocales.Any(ul => ul.RolId == rol.Id && ul.UsuarioId == t.CajeroId && ul.LocalId == t.LocalId))
+            .OrderBy(t => t.CreadoEn)
+            .Select(t => new { Cajero = t.Cajero.Nombre, Local = t.Local.Nombre })
+            .FirstOrDefaultAsync(ct);
+        if (abierto is not null)
+        {
+            throw new ReglaNegocioException(
+                $"{abierto.Cajero} tiene la caja abierta en '{abierto.Local}' con este rol y nadie más puede cerrarla. " +
+                "Primero debe cerrar su turno.");
+        }
     }
 
     private async Task AplicarAsync(Rol rol, GuardarRolRequest request, CancellationToken ct)
@@ -137,6 +205,9 @@ internal sealed class RolService(IAppDbContext db) : IRolService
         }
     }
 
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura RolConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
     private IQueryable<RolDto> Proyectar(IQueryable<Rol> roles) =>
         roles.Select(r => new RolDto(
             r.Id,
@@ -145,5 +216,6 @@ internal sealed class RolService(IAppDbContext db) : IRolService
             r.EsSistema,
             r.Codigo,
             r.Permisos.Select(rp => rp.Permiso.Codigo).OrderBy(c => c).ToList(),
-            db.UsuarioLocales.Count(ul => ul.RolId == r.Id)));
+            db.UsuarioLocales.Count(ul => ul.RolId == r.Id),
+            EF.Property<uint>(r, PropiedadVersion)));
 }

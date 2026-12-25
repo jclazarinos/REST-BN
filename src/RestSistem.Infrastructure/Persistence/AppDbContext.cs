@@ -118,6 +118,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         var ahora = reloj.GetUtcNow().UtcDateTime;
         TocarPedidosConPartesModificadas();
         TocarTurnosConPagosNuevos();
+        TocarRolesConPermisosModificados();
 
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
         foreach (var entry in ChangeTracker.Entries<IAuditable>())
@@ -138,10 +139,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // RN-73 (y RN-86, RN-109, RN-142): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
+            // RN-73 (y RN-86, RN-109, RN-142, RN-148): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
             // una transacción): hay que recargar y volver a decidir con los datos actuales.
             var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva"
                 : ex.Entries.Any(e => e.Entity is Cliente) ? "este cliente"
+                : ex.Entries.Any(e => e.Entity is Rol or RolPermiso) ? "este rol"
                 : "este pedido";
             throw new ConflictoException(
                 $"Otra persona modificó {que} al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
@@ -195,6 +197,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             {
                 pedido.Property(p => p.ActualizadoEn).IsModified = true;
             }
+        }
+    }
+
+    /// <summary>
+    /// RN-148: los permisos viven en rol_permisos. Agregar o quitar uno no tocaría la fila del rol, su xmin seguiría igual
+    /// y la pantalla de otra persona pisaría el cambio sin enterarse.
+    /// </summary>
+    private void TocarRolesConPermisosModificados()
+    {
+        var rolIds = ChangeTracker.Entries<RolPermiso>().Where(e => e.State is EntityState.Added or EntityState.Deleted)
+            .Select(e => e.Entity.RolId).ToHashSet();
+        foreach (var rol in ChangeTracker.Entries<Rol>().Where(e => e.State == EntityState.Unchanged && rolIds.Contains(e.Entity.Id)))
+        {
+            rol.Property(r => r.ActualizadoEn).IsModified = true;
         }
     }
 
