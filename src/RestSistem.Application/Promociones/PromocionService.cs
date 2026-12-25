@@ -13,7 +13,7 @@ public interface IPromocionService
     Task<ResultadoPaginado<PromocionDto>> ListarAsync(ListarPromocionesQuery query, CancellationToken ct);
     Task<PromocionDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<PromocionDto> CrearAsync(GuardarPromocionRequest request, CancellationToken ct);
-    Task<PromocionDto> ActualizarAsync(Guid id, GuardarPromocionRequest request, CancellationToken ct);
+    Task<PromocionDto> ActualizarAsync(Guid id, ActualizarPromocionRequest request, CancellationToken ct);
     Task EliminarAsync(Guid id, CancellationToken ct);
 }
 
@@ -81,9 +81,23 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
         return await ObtenerAsync(promocion.Id, ct);
     }
 
-    public async Task<PromocionDto> ActualizarAsync(Guid id, GuardarPromocionRequest request, CancellationToken ct)
+    public async Task<PromocionDto> ActualizarAsync(Guid id, ActualizarPromocionRequest request, CancellationToken ct)
     {
-        var promocion = await CargarAsync(id, ct);
+        var leida = await db.Promociones.Include(p => p.Locales)
+            .Where(p => p.Id == id)
+            .Select(p => new { Promocion = p, Version = EF.Property<uint>(p, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NoEncontradoException("Promoción", id);
+
+        // RN-150: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leida.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó esta promoción después de que la abriste. Vuelve a cargarla e intenta de nuevo.");
+        }
+
+        var promocion = leida.Promocion;
         await ValidarLocalesAsync(request.Locales!, ct);
 
         promocion.Actualizar(request.Datos(), request.Locales!);
@@ -119,6 +133,9 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
         }
     }
 
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura PromocionConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
     private IQueryable<PromocionDto> Proyectar(IQueryable<Promocion> promociones)
     {
         var hoy = reloj.HoyEnLima();
@@ -135,6 +152,7 @@ internal sealed class PromocionService(IAppDbContext db, TimeProvider reloj) : I
             Promocion.Situacion(p.Activa, p.VigenteDesde, p.VigenteHasta, hoy),
             db.Pedidos.Any(x => x.PromocionId == p.Id),
             p.Locales.OrderBy(l => l.Local.Nombre).Select(l => new SedePromocionDto(l.LocalId, l.Local.Nombre)).ToList(),
-            p.CreadoEn));
+            p.CreadoEn,
+            EF.Property<uint>(p, PropiedadVersion)));
     }
 }

@@ -17,8 +17,11 @@ public sealed class ProductosTests(ApiFactory api)
 {
     private const string Ruta = "/api/productos";
 
-    private static object Producto(Guid categoriaId, string nombre, decimal precioBase = 38.50m, bool activo = true) =>
-        new { categoriaId, nombre, descripcion = "Con papas fritas y arroz", precioBase, requiereCocina = true, activo };
+    private static object Producto(Guid categoriaId, string nombre, decimal precioBase = 38.50m, bool activo = true, uint version = 0) =>
+        new { categoriaId, nombre, descripcion = "Con papas fritas y arroz", precioBase, requiereCocina = true, activo, version };
+
+    /// <summary>RN-151: lo que la pantalla mostraba de esa sede al guardar.</summary>
+    private static object Visto(decimal precio, bool visible = true) => new { precio, visible };
 
     private static async Task<Guid> CrearCategoriaAsync(HttpClient client, bool activa = true)
     {
@@ -120,7 +123,7 @@ public sealed class ProductosTests(ApiFactory api)
         var categoriaId = await CrearCategoriaAsync(client);
         var producto = await CrearProductoAsync(client, categoriaId);
 
-        var put = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, 39.90m, activo: false));
+        var put = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, 39.90m, activo: false, producto.Version));
         var activos = await client.GetFromJsonAsync<ResultadoPaginado<ProductoDto>>(
             $"{Ruta}?buscar={Uri.EscapeDataString(producto.Nombre)}&soloActivos=true", Json.Opciones);
 
@@ -144,7 +147,7 @@ public sealed class ProductosTests(ApiFactory api)
         var producto = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
         var localId = await api.CrearLocalAsync();
 
-        var put = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 42.00m, visible = true });
+        var put = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 42.00m, visible = true, anterior = (object?)null });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var detalle = await put.Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones);
         var sede = Assert.Single(detalle!.Sedes);
@@ -164,8 +167,8 @@ public sealed class ProductosTests(ApiFactory api)
         var miraflores = await api.CrearLocalAsync();
         var surco = await api.CrearLocalAsync();
 
-        await client.PutAsJsonAsync(Sede(producto.Id, miraflores), new { precio = 45.00m, visible = true });
-        var put = await client.PutAsJsonAsync(Sede(producto.Id, surco), new { precio = 36.90m, visible = false });
+        await client.PutAsJsonAsync(Sede(producto.Id, miraflores), new { precio = 45.00m, visible = true, anterior = (object?)null });
+        var put = await client.PutAsJsonAsync(Sede(producto.Id, surco), new { precio = 36.90m, visible = false, anterior = (object?)null });
 
         var sedes = (await put.Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!.Sedes;
         Assert.Equal(45.00m, sedes.Single(s => s.LocalId == miraflores).Precio);
@@ -180,7 +183,7 @@ public sealed class ProductosTests(ApiFactory api)
         var client = await api.CrearClienteAutenticadoAsync();
         var producto = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
 
-        var put = await client.PutAsJsonAsync(Sede(producto.Id, await api.CrearLocalAsync()), new { visible = true });
+        var put = await client.PutAsJsonAsync(Sede(producto.Id, await api.CrearLocalAsync()), new { visible = true, anterior = (object?)null });
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal(producto.PrecioBase, Assert.Single((await put.Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!.Sedes).Precio);
@@ -193,7 +196,7 @@ public sealed class ProductosTests(ApiFactory api)
         var client = await api.CrearClienteAutenticadoAsync();
         var producto = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
         var localId = await api.CrearLocalAsync();
-        await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 40.00m, visible = true });
+        await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 40.00m, visible = true, anterior = (object?)null });
         var hoy = new DateOnly(2026, 12, 11);
         await api.ConDbAsync(async db =>
         {
@@ -202,7 +205,7 @@ public sealed class ProductosTests(ApiFactory api)
             return await db.SaveChangesAsync();
         });
 
-        var put = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 44.00m, visible = false });
+        var put = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 44.00m, visible = false, anterior = Visto(40.00m) });
 
         var sede = Assert.Single((await put.Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!.Sedes);
         Assert.Equal(44.00m, sede.Precio);
@@ -219,8 +222,8 @@ public sealed class ProductosTests(ApiFactory api)
         var producto = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
         var localId = await api.CrearLocalAsync();
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(Sede(producto.Id, Guid.NewGuid()), new { visible = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(Sede(Guid.NewGuid(), localId), new { visible = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(Sede(producto.Id, Guid.NewGuid()), new { visible = true, anterior = (object?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(Sede(Guid.NewGuid(), localId), new { visible = true, anterior = (object?)null })).StatusCode);
     }
 
     [Fact]
@@ -230,9 +233,9 @@ public sealed class ProductosTests(ApiFactory api)
         var client = await api.CrearClienteAutenticadoAsync();
         var categoriaId = await CrearCategoriaAsync(client);
         var producto = await CrearProductoAsync(client, categoriaId);
-        await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, activo: false));
+        await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, activo: false, version: producto.Version));
 
-        var resp = await client.PutAsJsonAsync(Sede(producto.Id, await api.CrearLocalAsync()), new { visible = true });
+        var resp = await client.PutAsJsonAsync(Sede(producto.Id, await api.CrearLocalAsync()), new { visible = true, anterior = (object?)null });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
     }
@@ -246,7 +249,7 @@ public sealed class ProductosTests(ApiFactory api)
         var localId = await api.CrearLocalAsync();
         await api.ConDbAsync(db => db.Locales.Where(l => l.Id == localId).ExecuteUpdateAsync(s => s.SetProperty(l => l.Activo, false)));
 
-        var resp = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { visible = true });
+        var resp = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { visible = true, anterior = (object?)null });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
     }
@@ -259,8 +262,8 @@ public sealed class ProductosTests(ApiFactory api)
         var producto = await CrearProductoAsync(client, await CrearCategoriaAsync(client));
         var localId = await api.CrearLocalAsync();
 
-        var cero = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 0m, visible = true });
-        var decimales = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 9.999m, visible = true });
+        var cero = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 0m, visible = true, anterior = (object?)null });
+        var decimales = await client.PutAsJsonAsync(Sede(producto.Id, localId), new { precio = 9.999m, visible = true, anterior = (object?)null });
 
         Assert.Equal(HttpStatusCode.BadRequest, cero.StatusCode);
         Assert.Contains("entre 0.01 y", await cero.Content.ReadAsStringAsync());
@@ -276,7 +279,7 @@ public sealed class ProductosTests(ApiFactory api)
         var producto = await CrearProductoAsync(admin, await CrearCategoriaAsync(admin));
         var cocinero = await api.CrearClientePersonalAsync("Cocinero");
 
-        var resp = await cocinero.PutAsJsonAsync(Sede(producto.Id, await api.LocalPrincipalIdAsync()), new { precio = 1.00m, visible = true });
+        var resp = await cocinero.PutAsJsonAsync(Sede(producto.Id, await api.LocalPrincipalIdAsync()), new { precio = 1.00m, visible = true, anterior = (object?)null });
 
         Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
     }
@@ -329,7 +332,7 @@ public sealed class ProductosTests(ApiFactory api)
         var localId = await api.CrearLocalAsync();
 
         // Estar en otro local no cuenta: a este le sigue faltando.
-        (await client.PutAsJsonAsync(Sede(lomo.Id, await api.CrearLocalAsync()), new { visible = true })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync(Sede(lomo.Id, await api.CrearLocalAsync()), new { visible = true, anterior = (object?)null })).EnsureSuccessStatusCode();
 
         Assert.Equal(1, await PublicadosAsync(await CompletarAsync(client, localId, fondos)));
 
@@ -345,7 +348,7 @@ public sealed class ProductosTests(ApiFactory api)
         var publicado = await CrearProductoAsync(client, categoriaId);
         await CrearProductoAsync(client, categoriaId);
         var localId = await api.CrearLocalAsync();
-        await client.PutAsJsonAsync(Sede(publicado.Id, localId), new { precio = 45.00m, visible = false });
+        await client.PutAsJsonAsync(Sede(publicado.Id, localId), new { precio = 45.00m, visible = false, anterior = (object?)null });
         var hoy = new DateOnly(2026, 12, 24);
         await api.ConDbAsync(async db =>
         {
@@ -368,7 +371,7 @@ public sealed class ProductosTests(ApiFactory api)
         var client = await api.CrearClienteAutenticadoAsync();
         var categoriaId = await CrearCategoriaAsync(client);
         var retirado = await CrearProductoAsync(client, categoriaId);
-        await client.PutAsJsonAsync($"{Ruta}/{retirado.Id}", Producto(categoriaId, retirado.Nombre, activo: false));
+        await client.PutAsJsonAsync($"{Ruta}/{retirado.Id}", Producto(categoriaId, retirado.Nombre, activo: false, version: retirado.Version));
         var apagada = await CrearCategoriaAsync(client);
         var deApagada = await CrearProductoAsync(client, apagada);
         await api.ConDbAsync(db => db.Categorias.Where(c => c.Id == apagada).ExecuteUpdateAsync(s => s.SetProperty(c => c.Activa, false)));
@@ -518,14 +521,14 @@ public sealed class ProductosTests(ApiFactory api)
         var inactiva = await CrearCategoriaAsync(client, activa: false);
         var producto = await CrearProductoAsync(client, categoriaId);
 
-        var mover = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(inactiva, producto.Nombre));
+        var mover = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(inactiva, producto.Nombre, version: producto.Version));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, mover.StatusCode);
 
         // Si se desactiva la categoría donde YA está, el producto debe poder seguir cambiando de precio.
         var nombreCategoria = (await client.GetFromJsonAsync<CategoriaDto>($"/api/categorias/{categoriaId}", Json.Opciones))!.Nombre;
         (await client.PutAsJsonAsync($"/api/categorias/{categoriaId}", new { nombre = nombreCategoria, orden = 1, activa = false }))
             .EnsureSuccessStatusCode();
-        var editar = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, 41.00m));
+        var editar = await client.PutAsJsonAsync($"{Ruta}/{producto.Id}", Producto(categoriaId, producto.Nombre, 41.00m, version: producto.Version));
         Assert.Equal(HttpStatusCode.OK, editar.StatusCode);
     }
 }

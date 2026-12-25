@@ -39,7 +39,7 @@ public sealed class AjustarPagoTests(ApiFactory api)
         var lomo = (await (await superAdmin.PostAsJsonAsync("/api/productos",
                 new { categoriaId = categoria.Id, nombre = Json.Unico("Lomo"), precioBase = 60m, requiereCocina = false }))
             .Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!;
-        (await superAdmin.PutAsJsonAsync($"/api/productos/{lomo.Id}/locales/{localId}", new { })).EnsureSuccessStatusCode();
+        (await superAdmin.PutAsJsonAsync($"/api/productos/{lomo.Id}/locales/{localId}", new { anterior = (object?)null })).EnsureSuccessStatusCode();
 
         return new Escenario(localId, await PersonalDeAsync("Cajero", localId), await PersonalDeAsync("Cajero", localId),
             await PersonalDeAsync("Mesero", localId), await PersonalDeAsync("Administrador de local", localId), lomo.Id);

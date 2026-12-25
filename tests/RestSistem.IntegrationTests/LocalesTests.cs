@@ -18,8 +18,8 @@ public sealed class LocalesTests(ApiFactory api)
 {
     private const string Ruta = "/api/locales";
 
-    private static object Local(string nombre, bool activo = true, string? codigoSunat = "0002") =>
-        new { nombre, direccion = "Av. Larco 345, Miraflores", telefono = "014445555", codigoSunat, deliveryHabilitado = true, activo };
+    private static object Local(string nombre, bool activo = true, string? codigoSunat = "0002", uint version = 0) =>
+        new { nombre, direccion = "Av. Larco 345, Miraflores", telefono = "014445555", codigoSunat, deliveryHabilitado = true, activo, version };
 
     [Fact]
     public async Task Crear_como_super_admin_devuelve_201_con_location()
@@ -93,7 +93,7 @@ public sealed class LocalesTests(ApiFactory api)
         var local = await crear.Content.ReadFromJsonAsync<LocalDto>(Json.Opciones);
         (await client.PostAsJsonAsync(Ruta, Local($"{prefijo} B"))).EnsureSuccessStatusCode();
 
-        var put = await client.PutAsJsonAsync($"{Ruta}/{local!.Id}", Local($"{prefijo} A", activo: false));
+        var put = await client.PutAsJsonAsync($"{Ruta}/{local!.Id}", Local($"{prefijo} A", activo: false, version: local.Version));
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var actualizado = await put.Content.ReadFromJsonAsync<LocalDto>(Json.Opciones);
         Assert.False(actualizado!.Activo);
@@ -123,7 +123,7 @@ public sealed class LocalesTests(ApiFactory api)
         var email = await api.CrearPersonalAsync("Mesero", localId);
         var local = await client.GetFromJsonAsync<LocalDto>($"{Ruta}/{localId}", Json.Opciones);
 
-        (await client.PutAsJsonAsync($"{Ruta}/{localId}", Local(local!.Nombre, activo: false))).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync($"{Ruta}/{localId}", Local(local!.Nombre, activo: false, version: local.Version))).EnsureSuccessStatusCode();
         var login = await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = ApiFactory.PasswordPersonal });
 
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
@@ -132,7 +132,7 @@ public sealed class LocalesTests(ApiFactory api)
     // ---------- RN-136: cuándo no se puede desactivar ----------
 
     private static Task<HttpResponseMessage> GuardarAsync(HttpClient client, LocalDto local, bool activo) =>
-        client.PutAsJsonAsync($"{Ruta}/{local.Id}", Local(local.Nombre, activo));
+        client.PutAsJsonAsync($"{Ruta}/{local.Id}", Local(local.Nombre, activo, version: local.Version));
 
     private static async Task<LocalDto> LeerAsync(HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<LocalDto>($"{Ruta}/{id}", Json.Opciones))!;

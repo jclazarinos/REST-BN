@@ -74,6 +74,8 @@ erDiagram
 | reservas_habilitadas | boolean | ídem (fase 2) |
 | activo | boolean | borrado lógico |
 
+`xmin` como versión (migración `ConcurrenciaFichas`, sin cambios en la tabla): el `PUT` la exige y responde 409 si cambió (RN-150).
+
 ### ✅ `usuarios` (con cambios)
 | Columna | Tipo | Regla |
 |---|---|---|
@@ -140,6 +142,8 @@ nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activ
 | requiere_cocina | boolean | `false` para lo que no se prepara (bebidas embotelladas) |
 | activo | boolean | borrado lógico (retirado de **todas** las sedes) |
 
+`xmin` como versión (migración `ConcurrenciaFichas`, sin cambios en la tabla): el `PUT` la exige y responde 409 si cambió (RN-150).
+
 ### 🆕 `producto_locales`: en qué sede se muestra cada producto y a qué precio
 | Columna | Tipo | Regla |
 |---|---|---|
@@ -150,6 +154,8 @@ nombre varchar(80) único · descripcion varchar(300) NULL · orden int · activ
 | agotado_el | date NULL | 🆕 v3.1 (reemplaza a `disponible boolean`): "agotado hoy" si es igual a la fecha de hoy en America/Lima; al día siguiente vuelve solo, sin procesos programados (lo controla el local) |
 
 **PK compuesta** (producto_id, local_id). Si no hay fila, el producto no existe en esa sede.
+El precio se guarda contra lo que se veía (RN-151): el `PUT` lleva en `anterior` el precio y la visibilidad mostrados (null si no estaba
+publicado) y responde 409 si ya no son esos. Sin `xmin`: `agotado_el` vive en esta fila y lo marca la cocina. `precio` y `visible` son tokens de concurrencia en EF.
 Índice en `local_id` (la carta se consulta por sede y la PK empieza por `producto_id`).
 Solo se publica un producto activo en un local activo (422). La carta de una sede muestra lo que cumple
 `visible ∧ productos.activo ∧ categorias.activa`, ordenado por `categorias.orden` y nombre.
@@ -162,6 +168,7 @@ Solo se publica un producto activo en un local activo (422). La carta de una sed
 local_id FK (Restrict) · numero int (**único por local**, 409; otro local puede repetirlo) · capacidad int > 0 · zona varchar(50) NULL · activa boolean.
 El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un pedido `Abierto` o `PorCobrar`.
 🆕 v3.2: sin `DELETE`; una mesa se desactiva. Todo se filtra por el local de la sesión.
+`xmin` como versión (migración `ConcurrenciaFichas`, sin cambios en la tabla): el `PUT` la exige y responde 409 si cambió (RN-150).
 
 ### 🆕 `pedidos`
 | Columna | Tipo | Regla |
@@ -451,7 +458,7 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   | creado_en, actualizado_en | timestamptz | auditoría |
 
   Índice (activa, vigente_desde). Una promoción usada por un pedido no se borra (FK Restrict, 409): se desactiva (RN-107).
-- ✅ `promocion_locales`: PK (promocion_id, local_id). FK a promociones Cascade y a locales Restrict. Al menos una sede por promoción.
+- ✅ `promocion_locales`: PK (promocion_id, local_id). FK a promociones Cascade y a locales Restrict. Al menos una sede por promoción. Cambiar solo las sedes también mueve la `version` (`xmin`) de la promoción, que el PUT exige (RN-150).
 - ✅ `pedidos` gana (todas NULL): `cliente_id` FK → clientes (Restrict), `promocion_id` FK → promociones (Restrict) y la **copia congelada** de la promoción `promocion_tipo`, `promocion_valor` y `promocion_publico` (RN-105; CHECK `ck_pedidos_promocion`: las cuatro van juntas).
   - La promoción **calcula** `pedidos.descuento` (RN-104: una sola rebaja; un descuento manual quita la promoción). Por eso cuentas, comprobantes y reportes no cambian.
   - Porcentaje: se recalcula al agregar o quitar platos (redondeo a 2 decimales, mitad hacia arriba). Monto fijo: tope en el subtotal.

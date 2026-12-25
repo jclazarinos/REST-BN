@@ -7,6 +7,9 @@ namespace RestSistem.Infrastructure.Persistence.Configurations;
 
 internal sealed class PromocionConfiguration : IEntityTypeConfiguration<Promocion>
 {
+    /// <summary>RN-150: xmin de PostgreSQL como versión de la promoción. Propiedad sombra: el dominio no la conoce.</summary>
+    internal const string VersionPromocion = "Version";
+
     public void Configure(EntityTypeBuilder<Promocion> builder)
     {
         // Sin local_id: el catálogo es global y las sedes van en promocion_locales.
@@ -22,6 +25,8 @@ internal sealed class PromocionConfiguration : IEntityTypeConfiguration<Promocio
         builder.Property(p => p.TipoDescuento).HasConversion<string>().HasMaxLength(20);
         builder.Property(p => p.Valor).HasPrecision(10, 2);
         builder.Property(p => p.DirigidaA).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property<uint>(VersionPromocion).IsRowVersion();
 
         // "Las vigentes hoy": activa y vigente_desde <= hoy.
         builder.HasIndex(p => new { p.Activa, p.VigenteDesde });

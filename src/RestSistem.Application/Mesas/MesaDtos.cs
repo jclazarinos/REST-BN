@@ -9,6 +9,7 @@ namespace RestSistem.Application.Mesas;
 /// Abierto o PorCobrar, y PedidoActivoId es ese pedido (para abrirlo directo desde el plano del salón).
 /// PedidoActivo es su resumen (RN-119), solo si quien consulta puede ver ese pedido (RN-32: propio, o con
 /// pedidos.ver_todos); si no, null aunque la mesa esté ocupada. ProximaReserva (RN-146): un aviso, no un bloqueo.
+/// Version: se devuelve tal cual al guardar (RN-150); la pantalla de mesas edita desde la lista.
 /// </summary>
 public sealed record MesaDto(
     Guid Id,
@@ -18,7 +19,8 @@ public sealed record MesaDto(
     bool Activa,
     Guid? PedidoActivoId,
     PedidoActivoMesaDto? PedidoActivo,
-    ProximaReservaMesaDto? ProximaReserva)
+    ProximaReservaMesaDto? ProximaReserva,
+    uint Version)
 {
     public bool Ocupada => PedidoActivoId is not null;
 }
@@ -43,7 +45,7 @@ public sealed record PedidoActivoMesaDto(
 public sealed record ProximaReservaMesaDto(DateTime Inicio, int Personas);
 
 /// <summary>Sirve para crear y para actualizar. Para "retirar" una mesa se envía activa: false (no hay borrado).</summary>
-public sealed record GuardarMesaRequest
+public record GuardarMesaRequest
 {
     [Range(1, 9999)]
     public int Numero { get; init; }
@@ -55,6 +57,13 @@ public sealed record GuardarMesaRequest
     public string? Zona { get; init; }
 
     public bool Activa { get; init; } = true;
+}
+
+public sealed record ActualizarMesaRequest : GuardarMesaRequest
+{
+    /// <summary>La versión que devolvió la mesa al abrirla (RN-150). Si alguien la cambió después, 409.</summary>
+    [Required]
+    public uint? Version { get; init; }
 }
 
 public sealed record ListarMesasQuery

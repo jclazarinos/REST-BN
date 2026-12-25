@@ -92,7 +92,7 @@ public sealed class MesasTests(ApiFactory api)
         var admin = await AdminDeAsync(await api.CrearLocalAsync());
         var mesa = await CrearMesaAsync(admin, 3, zona: "Salón");
 
-        var resp = await admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = 30, capacidad = 2, zona = (string?)null, activa = true });
+        var resp = await admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = 30, capacidad = 2, zona = (string?)null, activa = true, version = mesa.Version });
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var editada = (await resp.Content.ReadFromJsonAsync<MesaDto>(Json.Opciones))!;
@@ -104,7 +104,7 @@ public sealed class MesasTests(ApiFactory api)
     {
         var admin = await AdminDeAsync(await api.CrearLocalAsync());
 
-        var resp = await admin.PutAsJsonAsync($"{Ruta}/{Guid.NewGuid()}", new { numero = 1, capacidad = 4 });
+        var resp = await admin.PutAsJsonAsync($"{Ruta}/{Guid.NewGuid()}", new { numero = 1, capacidad = 4, version = 1 });
 
         Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
@@ -116,7 +116,7 @@ public sealed class MesasTests(ApiFactory api)
         var mesa = await CrearMesaAsync(admin, 1);
         await CrearMesaAsync(admin, 2);
 
-        (await admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = 1, capacidad = 4, activa = false })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = 1, capacidad = 4, activa = false, version = mesa.Version })).EnsureSuccessStatusCode();
 
         Assert.Equal([2], (await ListarAsync(admin)).Select(m => m.Numero));
         Assert.Equal([1, 2], (await ListarAsync(admin, incluirInactivas: true)).Select(m => m.Numero));
@@ -132,7 +132,7 @@ public sealed class MesasTests(ApiFactory api)
         var otra = await CrearMesaAsync(admin, 6);
 
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(Ruta, new { numero = 5, capacidad = 4 })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"{Ruta}/{otra.Id}", new { numero = 5, capacidad = 4 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"{Ruta}/{otra.Id}", new { numero = 5, capacidad = 4, version = otra.Version })).StatusCode);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class MesasTests(ApiFactory api)
         Assert.Single(mias);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"{Ruta}/{ajena.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await admin.PutAsJsonAsync($"{Ruta}/{ajena.Id}", new { numero = 9, capacidad = 4 })).StatusCode);
+            (await admin.PutAsJsonAsync($"{Ruta}/{ajena.Id}", new { numero = 9, capacidad = 4, version = ajena.Version })).StatusCode);
     }
 
     [Fact]
@@ -381,7 +381,7 @@ public sealed class MesasTests(ApiFactory api)
     // ---------- RN-138: una mesa en uso no se desactiva ----------
 
     private static Task<HttpResponseMessage> GuardarAsync(HttpClient admin, MesaDto mesa, bool activa, int capacidad = 4) =>
-        admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = mesa.Numero, capacidad, activa });
+        admin.PutAsJsonAsync($"{Ruta}/{mesa.Id}", new { numero = mesa.Numero, capacidad, activa, version = mesa.Version });
 
     private Task<int> AbrirPedidoAsync(Guid localId, Guid mesaId) => api.ConDbAsync(async db =>
     {

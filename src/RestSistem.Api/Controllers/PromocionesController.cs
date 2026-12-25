@@ -49,7 +49,8 @@ public sealed class PromocionesController(IPromocionService promociones) : Contr
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<PromocionDto> Actualizar(Guid id, GuardarPromocionRequest request, CancellationToken ct) =>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<PromocionDto> Actualizar(Guid id, ActualizarPromocionRequest request, CancellationToken ct) =>
         await promociones.ActualizarAsync(id, request, ct);
 
     /// <summary>RN-107: solo si ningún pedido la usó (si no, 409: desactívala).</summary>

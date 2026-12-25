@@ -36,7 +36,7 @@ public sealed class CartaTests(ApiFactory api)
     }
 
     private static async Task PublicarAsync(HttpClient admin, Guid productoId, Guid localId, decimal? precio = null, bool visible = true) =>
-        (await admin.PutAsJsonAsync($"/api/productos/{productoId}/locales/{localId}", new { precio, visible })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/productos/{productoId}/locales/{localId}", new { precio, visible, anterior = (object?)null })).EnsureSuccessStatusCode();
 
     /// <summary>Mesero que trabaja solo en ese local: entra directo con él como local de la sesión.</summary>
     private async Task<HttpClient> MeseroDeAsync(Guid localId) =>
@@ -135,7 +135,7 @@ public sealed class CartaTests(ApiFactory api)
         await PublicarAsync(admin, oculto.Id, localId, visible: false);
         (await admin.PutAsJsonAsync($"/api/categorias/{temporada}", new { nombre = nombreTemporada, orden = 3, activa = false })).EnsureSuccessStatusCode();
         (await admin.PutAsJsonAsync($"/api/productos/{retirado.Id}",
-            new { categoriaId = fondos, nombre = retirado.Nombre, precioBase = 30m, requiereCocina = true, activo = false })).EnsureSuccessStatusCode();
+            new { categoriaId = fondos, nombre = retirado.Nombre, precioBase = 30m, requiereCocina = true, activo = false, version = retirado.Version })).EnsureSuccessStatusCode();
 
         var carta = (await (await MeseroDeAsync(localId)).GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!;
 
@@ -157,7 +157,7 @@ public sealed class CartaTests(ApiFactory api)
         Assert.NotNull(Buscar((await mesero.GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!, producto.Id));
 
         (await admin.PutAsJsonAsync($"/api/productos/{producto.Id}",
-            new { categoriaId, nombre = producto.Nombre, precioBase = 30m, requiereCocina = true, activo = false })).EnsureSuccessStatusCode();
+            new { categoriaId, nombre = producto.Nombre, precioBase = 30m, requiereCocina = true, activo = false, version = producto.Version })).EnsureSuccessStatusCode();
 
         Assert.Null(Buscar((await mesero.GetFromJsonAsync<CartaDto>(Ruta, Json.Opciones))!, producto.Id));
     }
