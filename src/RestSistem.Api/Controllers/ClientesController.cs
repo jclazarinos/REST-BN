@@ -45,7 +45,7 @@ public sealed class ClientesController(IClienteService clientes) : ControllerBas
         return CreatedAtRoute(nameof(ObtenerCliente), new { id = creado.Id }, creado);
     }
 
-    /// <summary>Reemplaza la ficha completa. Retirar el consentimiento borra la fecha de nacimiento (RN-99).</summary>
+    /// <summary>Reemplaza la ficha completa. Retirar el consentimiento borra la fecha de nacimiento (RN-99). Exige la versión leída: 409 si otra persona guardó antes (RN-142).</summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<ClienteDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -53,7 +53,7 @@ public sealed class ClientesController(IClienteService clientes) : ControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ClienteDto> Actualizar(Guid id, GuardarClienteRequest request, CancellationToken ct) =>
+    public async Task<ClienteDto> Actualizar(Guid id, ActualizarClienteRequest request, CancellationToken ct) =>
         await clientes.ActualizarAsync(id, request, ct);
 
     /// <summary>CU-52 (supresión, Ley 29733): borra sus datos personales y deja la fila. Irreversible.</summary>

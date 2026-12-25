@@ -149,7 +149,7 @@ public class Cliente : Entidad
         }
 
         // Todo se valida antes de asignar: una ficha rechazada no deja la entidad a medio cambiar.
-        var telefono = Limpiar(ficha.Telefono);
+        var telefono = NormalizarTelefono(ficha.Telefono);
         var email = Limpiar(ficha.Email)?.ToLowerInvariant();
         if (ficha.AceptaPromociones && telefono is null && email is null)
         {
@@ -178,6 +178,16 @@ public class Cliente : Entidad
         {
             RetirarConsentimiento();
         }
+    }
+
+    /// <summary>
+    /// RN-143: sin espacios, guiones ni paréntesis, para que "987 654 321" y "987654321" sean el mismo teléfono al
+    /// buscar. Null si no queda nada: solo separadores equivale a no darlo.
+    /// </summary>
+    public static string? NormalizarTelefono(string? telefono)
+    {
+        var limpio = string.Concat((telefono ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '(' or ')')));
+        return limpio.Length == 0 ? null : limpio;
     }
 
     /// <summary>RN-54: el documento es opcional, pero si se da, va completo y con la forma de su tipo.</summary>

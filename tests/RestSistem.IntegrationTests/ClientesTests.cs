@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Clientes;
+using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Models;
 using RestSistem.Domain.Entities;
 using RestSistem.IntegrationTests.Infraestructura;
@@ -32,7 +33,8 @@ public sealed class ClientesTests(ApiFactory api)
         string? fechaNacimiento = null,
         bool aceptaPromociones = false,
         string tipo = "Cliente",
-        Guid? usuarioId = null) => new
+        Guid? usuarioId = null,
+        uint? version = null) => new
         {
             tipo,
             tipoDoc,
@@ -43,6 +45,7 @@ public sealed class ClientesTests(ApiFactory api)
             fechaNacimiento,
             aceptaPromociones,
             usuarioId,
+            version,
         };
 
     private static async Task<ClienteDto> LeerAsync(HttpResponseMessage resp, HttpStatusCode esperado = HttpStatusCode.OK)
@@ -148,7 +151,7 @@ public sealed class ClientesTests(ApiFactory api)
         var ruc = ConsultaDocumentosDePrueba.NuevoRuc();
 
         var editado = await LeerAsync(await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}",
-            Cliente(nombres: "Empresa Editada S.A.C.", tipoDoc: "RUC", numDoc: ruc, telefono: null, email: "compras@empresa.pe"),
+            Cliente(nombres: "Empresa Editada S.A.C.", tipoDoc: "RUC", numDoc: ruc, telefono: null, email: "compras@empresa.pe", version: creado.Version),
             Json.Opciones));
 
         Assert.Equal("Empresa Editada S.A.C.", editado.Nombres);
@@ -164,7 +167,7 @@ public sealed class ClientesTests(ApiFactory api)
         var dni = ConsultaDocumentosDePrueba.NuevoDni();
         var creado = await RegistrarAsync(cajero, Cliente(numDoc: dni));
 
-        var editado = await LeerAsync(await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(nombres: "Nombre nuevo", numDoc: dni), Json.Opciones));
+        var editado = await LeerAsync(await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(nombres: "Nombre nuevo", numDoc: dni, version: creado.Version), Json.Opciones));
 
         Assert.Equal("Nombre nuevo", editado.Nombres);
     }
@@ -183,6 +186,105 @@ public sealed class ClientesTests(ApiFactory api)
         // Y el documento sigue siendo único entre sedes.
         var resp = await cajeroOtro.PostAsJsonAsync(Ruta, Cliente(numDoc: creado.NumDoc), Json.Opciones);
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Buscar_telefono_con_o_sin_separadores()
+    {
+        var cajero = await CajeroAsync();
+        var t = NuevoTelefono();
+        var conEspacios = $"{t[..3]} {t[3..6]} {t[6..]}";
+        var creado = await RegistrarAsync(cajero, Cliente(telefono: conEspacios));
+        Assert.Equal(t, creado.Telefono);
+
+        // Uno anterior a RN-143, guardado con separadores.
+        var otro = NuevoTelefono();
+        var viejo = await RegistrarAsync(cajero, Cliente(telefono: otro));
+        var otroConGuiones = $"({otro[..3]}) {otro[3..6]}-{otro[6..]}";
+        await api.ConDbAsync(db => db.Clientes.Where(c => c.Id == viejo.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Telefono, otroConGuiones)));
+
+        foreach (var (texto, id) in new[] { (t, creado.Id), (conEspacios, creado.Id), (otro, viejo.Id), (otroConGuiones, viejo.Id) })
+        {
+            var pagina = await cajero.GetFromJsonAsync<ResultadoPaginado<ClienteDto>>($"{Ruta}?buscar={Uri.EscapeDataString(texto)}", Json.Opciones);
+            Assert.Equal([id], pagina!.Items.Select(c => c.Id));
+        }
+    }
+
+    [Fact]
+    public async Task Buscar_solo_separadores_no_devuelve_a_todos_por_su_telefono()
+    {
+        var cajero = await CajeroAsync();
+        await RegistrarAsync(cajero, Cliente(nombres: "Sin separadores"));
+
+        var pagina = await cajero.GetFromJsonAsync<ResultadoPaginado<ClienteDto>>($"{Ruta}?buscar=()", Json.Opciones);
+
+        Assert.Empty(pagina!.Items);
+    }
+
+    // ---------- RN-142: la ficha se guarda con su versión ----------
+
+    [Fact]
+    public async Task Guardar_con_version_vieja_409_y_no_revive_el_consentimiento()
+    {
+        var ana = await CajeroAsync();
+        var luis = await CajeroAsync();
+        var abierta = await RegistrarAsync(ana, Cliente(aceptaPromociones: true, fechaNacimiento: "1990-05-01"));
+        object Ficha(bool acepta, uint version) => Cliente(abierta.Nombres, "DNI", abierta.NumDoc, abierta.Telefono,
+            aceptaPromociones: acepta, version: version);
+
+        var retirado = await LeerAsync(await luis.PutAsJsonAsync($"{Ruta}/{abierta.Id}", Ficha(false, abierta.Version), Json.Opciones));
+        var vieja = await ana.PutAsJsonAsync($"{Ruta}/{abierta.Id}", Ficha(true, abierta.Version), Json.Opciones);
+
+        Assert.Equal(HttpStatusCode.Conflict, vieja.StatusCode);
+        Assert.Contains("Otra persona modificó esta ficha", await vieja.Content.ReadAsStringAsync());
+        var actual = await LeerAsync(await ana.GetAsync($"{Ruta}/{abierta.Id}"));
+        Assert.False(actual.AceptaPromociones);
+        Assert.Equal(retirado.Version, actual.Version);
+        Assert.NotEqual(abierta.Version, actual.Version);
+    }
+
+    [Fact]
+    public async Task Actualizar_sin_version_400()
+    {
+        var cajero = await CajeroAsync();
+        var creado = await RegistrarAsync(cajero, Cliente());
+
+        var resp = await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(), Json.Opciones);
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Dos_ediciones_simultaneas_una_gana_y_otra_409()
+    {
+        var cajero1 = await CajeroAsync();
+        var cajero2 = await CajeroAsync();
+        var creado = await RegistrarAsync(cajero1, Cliente());
+
+        var respuestas = await Task.WhenAll(
+            cajero1.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(version: creado.Version), Json.Opciones),
+            cajero2.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(version: creado.Version), Json.Opciones));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], respuestas.Select(r => r.StatusCode).Order());
+    }
+
+    /// <summary>La carrera que la comparación del servicio no ve: el otro guarda entre la lectura y el UPDATE (xmin).</summary>
+    [Fact]
+    public async Task Cambio_entre_la_lectura_y_el_guardado_409()
+    {
+        var cajero = await CajeroAsync();
+        var creado = await RegistrarAsync(cajero, Cliente());
+
+        var ex = await Assert.ThrowsAsync<ConflictoException>(() => api.ConDbAsync(async db =>
+        {
+            var cliente = await db.Clientes.SingleAsync(c => c.Id == creado.Id);
+            await LeerAsync(await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(version: creado.Version), Json.Opciones));
+            cliente.Anonimizar(DateTime.UtcNow);
+            return await db.SaveChangesAsync();
+        }));
+
+        Assert.Contains("este cliente", ex.Message);
     }
 
     // ---------- RN-54: documento ----------
@@ -207,7 +309,7 @@ public sealed class ClientesTests(ApiFactory api)
         await RegistrarAsync(cajero, Cliente(numDoc: dni));
         var otro = await RegistrarAsync(cajero, Cliente());
 
-        var resp = await cajero.PutAsJsonAsync($"{Ruta}/{otro.Id}", Cliente(numDoc: dni), Json.Opciones);
+        var resp = await cajero.PutAsJsonAsync($"{Ruta}/{otro.Id}", Cliente(numDoc: dni, version: otro.Version), Json.Opciones);
 
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
@@ -282,7 +384,7 @@ public sealed class ClientesTests(ApiFactory api)
         var creado = await RegistrarAsync(cajero, Cliente(numDoc: dni, aceptaPromociones: true, fechaNacimiento: "1990-05-01"));
 
         var editado = await LeerAsync(await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}",
-            Cliente(nombres: creado.Nombres, numDoc: dni, telefono: creado.Telefono), Json.Opciones));
+            Cliente(nombres: creado.Nombres, numDoc: dni, telefono: creado.Telefono, version: creado.Version), Json.Opciones));
 
         Assert.False(editado.AceptaPromociones);
         Assert.Null(editado.ConsentimientoEn);
@@ -301,6 +403,21 @@ public sealed class ClientesTests(ApiFactory api)
 
         Assert.Equal(TipoCliente.Colaborador, creado.Tipo);
         Assert.Equal(usuarioId, creado.UsuarioId);
+    }
+
+    [Fact]
+    public async Task La_ficha_trae_el_nombre_del_usuario_vinculado()
+    {
+        var cajero = await CajeroAsync();
+        var email = await api.CrearPersonalAsync("Mesero");
+        var usuario = await api.ConDbAsync(db => db.Usuarios.Where(u => u.Email == email).Select(u => new { u.Id, u.Nombre }).SingleAsync());
+
+        var creado = await RegistrarAsync(cajero, Cliente(tipo: "Colaborador", usuarioId: usuario.Id));
+
+        Assert.Equal(usuario.Nombre, creado.Usuario);
+        var lista = await cajero.GetFromJsonAsync<ResultadoPaginado<ClienteDto>>($"{Ruta}?buscar={creado.NumDoc}", Json.Opciones);
+        Assert.Equal(usuario.Nombre, Assert.Single(lista!.Items).Usuario);
+        Assert.Null((await RegistrarAsync(cajero, Cliente())).Usuario);
     }
 
     [Fact]
@@ -424,7 +541,7 @@ public sealed class ClientesTests(ApiFactory api)
         var creado = await RegistrarAsync(cajero, Cliente());
         await LeerAsync(await cajero.PostAsync($"{Ruta}/{creado.Id}/anonimizar", null));
 
-        var editar = await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(), Json.Opciones);
+        var editar = await cajero.PutAsJsonAsync($"{Ruta}/{creado.Id}", Cliente(version: creado.Version), Json.Opciones);
         var otraVez = await cajero.PostAsync($"{Ruta}/{creado.Id}/anonimizar", null);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, editar.StatusCode);
@@ -491,7 +608,7 @@ public sealed class ClientesTests(ApiFactory api)
         var id = Guid.NewGuid();
 
         Assert.Equal(HttpStatusCode.NotFound, (await cajero.GetAsync($"{Ruta}/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await cajero.PutAsJsonAsync($"{Ruta}/{id}", Cliente(), Json.Opciones)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await cajero.PutAsJsonAsync($"{Ruta}/{id}", Cliente(version: 1), Json.Opciones)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await cajero.PostAsync($"{Ruta}/{id}/anonimizar", null)).StatusCode);
     }
 }
