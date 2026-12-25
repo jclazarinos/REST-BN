@@ -30,6 +30,9 @@ public class Reserva : Entidad
     public const int DuracionMinima = 30;
     public const int DuracionMaxima = 360;
 
+    /// <summary>RN-146: con cuánta anticipación avisa el plano del salón que la mesa está reservada.</summary>
+    public const int AvisoEnPlanoMinutos = 120;
+
     /// <summary>Para EF.</summary>
     private Reserva()
     {

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Clientes;
+using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
 using RestSistem.Application.Reservas;
@@ -59,7 +60,7 @@ public sealed class ReservasTests(ApiFactory api)
     private static DateOnly Manana => HoyLima.AddDays(1);
 
     private static object Reserva(Escenario e, string hora = "20:00", Guid? mesaId = null, int personas = 4,
-        DateOnly? fecha = null, int? duracionMinutos = null, Guid? clienteId = null, string? nota = null) => new
+        DateOnly? fecha = null, int? duracionMinutos = null, Guid? clienteId = null, string? nota = null, uint? version = null) => new
         {
             clienteId = clienteId ?? e.Cliente.Id,
             fecha = fecha ?? Manana,
@@ -68,6 +69,7 @@ public sealed class ReservasTests(ApiFactory api)
             mesaId,
             duracionMinutos,
             nota,
+            version,
         };
 
     private static async Task<ReservaDto> LeerAsync(HttpResponseMessage resp, HttpStatusCode esperado = HttpStatusCode.OK)
@@ -85,6 +87,15 @@ public sealed class ReservasTests(ApiFactory api)
     /// <summary>Corre la reserva al pasado (la API no deja crearla así) para probar lo que ocurre pasada la hora.</summary>
     private Task MoverAlPasadoAsync(Guid reservaId) => api.ConDbAsync(db => db.Database.ExecuteSqlRawAsync(
         "UPDATE reservas SET inicio = inicio - interval '3 days', fin = fin - interval '3 days' WHERE id = {0}", reservaId));
+
+    /// <summary>Mueve la reserva a esa fecha y hora de Lima (2 horas), sin pasar por la API, que solo acepta futuras.</summary>
+    private Task MoverAAsync(Guid reservaId, DateOnly fecha, TimeOnly hora) => MoverAAsync(reservaId, HoraLocal.DesdeLima(fecha, hora));
+
+    private Task MoverAAsync(Guid reservaId, DateTime inicio) => api.ConDbAsync(db => db.Reservas.Where(r => r.Id == reservaId)
+        .ExecuteUpdateAsync(s => s.SetProperty(r => r.Inicio, inicio).SetProperty(r => r.Fin, inicio.AddHours(2))));
+
+    /// <summary>Hoy a las 23:59 de Lima: su día ya llegó y su hora todavía no (RN-145).</summary>
+    private Task TraerAHoyAsync(Guid reservaId) => MoverAAsync(reservaId, HoyLima, new TimeOnly(23, 59));
 
     // ---------- CU-41: reservar, editar y agenda (RN-56, RN-110) ----------
 
@@ -126,7 +137,7 @@ public sealed class ReservasTests(ApiFactory api)
         var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id));
 
         var editada = await LeerAsync(await e.Cajero.PutAsJsonAsync($"{Ruta}/{reserva.Id}",
-            Reserva(e, "20:30", e.Mesa1.Id, personas: 3), Json.Opciones)); // se corre 30 min: no choca consigo misma
+            Reserva(e, "20:30", e.Mesa1.Id, personas: 3, version: reserva.Version), Json.Opciones)); // se corre 30 min: no choca consigo misma
 
         Assert.Equal(new TimeOnly(20, 30), editada.Hora);
         Assert.Equal(3, editada.Personas);
@@ -315,10 +326,10 @@ public sealed class ReservasTests(ApiFactory api)
         var confirmada = await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/confirmar"));
         Assert.Equal(EstadoReserva.Confirmada, confirmada.Estado);
 
-        await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/cancelar"));
+        var cancelada = await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/cancelar"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/confirmar")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await e.Cajero.PutAsJsonAsync($"{Ruta}/{reserva.Id}", Reserva(e), Json.Opciones)).StatusCode);
+            (await e.Cajero.PutAsJsonAsync($"{Ruta}/{reserva.Id}", Reserva(e, version: cancelada.Version), Json.Opciones)).StatusCode);
     }
 
     [Fact]
@@ -343,6 +354,8 @@ public sealed class ReservasTests(ApiFactory api)
         var e = await PrepararAsync();
         var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id, nota: "Ventana"));
 
+        await TraerAHoyAsync(reserva.Id);
+
         var atendida = await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/llegada"));
 
         Assert.Equal(EstadoReserva.Atendida, atendida.Estado);
@@ -364,6 +377,7 @@ public sealed class ReservasTests(ApiFactory api)
     {
         var e = await PrepararAsync();
         var reserva = await ReservarAsync(e.Cajero, Reserva(e));
+        await TraerAHoyAsync(reserva.Id);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/llegada")).StatusCode);
 
@@ -378,6 +392,7 @@ public sealed class ReservasTests(ApiFactory api)
         var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id));
         (await e.Mesero.PostAsJsonAsync("/api/pedidos", new { tipo = "Salon", mesaId = e.Mesa1.Id }, Json.Opciones))
             .EnsureSuccessStatusCode();
+        await TraerAHoyAsync(reserva.Id);
 
         var resp = await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/llegada");
 
@@ -396,6 +411,106 @@ public sealed class ReservasTests(ApiFactory api)
 
         Assert.Equal(HttpStatusCode.OK, (await anfitrion.GetAsync($"{Ruta}/{reserva.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(anfitrion, $"{Ruta}/{reserva.Id}/llegada")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Llegada_un_dia_antes_422_y_no_abre_pedido()
+    {
+        var e = await PrepararAsync();
+        var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id));
+
+        var resp = await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/llegada");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Contains($"La reserva es para el {Manana:dd/MM/yyyy}", await resp.Content.ReadAsStringAsync());
+        var leida = await e.Cajero.GetFromJsonAsync<ReservaDto>($"{Ruta}/{reserva.Id}", Json.Opciones);
+        Assert.Equal(EstadoReserva.Pendiente, leida!.Estado);
+        Assert.False(await api.ConDbAsync(db => db.Pedidos.AnyAsync(p => p.LocalId == e.LocalId)));
+    }
+
+    [Theory]
+    [InlineData(0, 23, 59)] // hoy, antes de la hora: llegó temprano
+    [InlineData(-1, 23, 30)] // reservó para anoche y llegó pasada la medianoche
+    public async Task Llegada_desde_el_dia_de_la_reserva_200(int dias, int hora, int minuto)
+    {
+        var e = await PrepararAsync();
+        var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id));
+        await MoverAAsync(reserva.Id, HoyLima.AddDays(dias), new TimeOnly(hora, minuto));
+
+        var atendida = await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{reserva.Id}/llegada"));
+
+        Assert.Equal(EstadoReserva.Atendida, atendida.Estado);
+    }
+
+    // ---------- RN-144: la reserva se guarda con su versión ----------
+
+    [Fact]
+    public async Task Editar_con_version_vieja_409_y_no_pisa_el_cambio()
+    {
+        var e = await PrepararAsync();
+        var abierta = await ReservarAsync(e.Cajero, Reserva(e, nota: "Ventana"));
+
+        var cambiada = await LeerAsync(await e.Admin.PutAsJsonAsync($"{Ruta}/{abierta.Id}",
+            Reserva(e, nota: "Alergia al maní", version: abierta.Version), Json.Opciones));
+        var vieja = await e.Cajero.PutAsJsonAsync($"{Ruta}/{abierta.Id}",
+            Reserva(e, personas: 2, nota: "Ventana", version: abierta.Version), Json.Opciones);
+
+        Assert.Equal(HttpStatusCode.Conflict, vieja.StatusCode);
+        Assert.Contains("Otra persona modificó esta reserva", await vieja.Content.ReadAsStringAsync());
+        var actual = await e.Cajero.GetFromJsonAsync<ReservaDto>($"{Ruta}/{abierta.Id}", Json.Opciones);
+        Assert.Equal("Alergia al maní", actual!.Nota);
+        Assert.Equal(cambiada.Version, actual.Version);
+        Assert.NotEqual(abierta.Version, actual.Version);
+    }
+
+    [Fact]
+    public async Task Editar_sin_version_400()
+    {
+        var e = await PrepararAsync();
+        var reserva = await ReservarAsync(e.Cajero, Reserva(e));
+
+        var resp = await e.Cajero.PutAsJsonAsync($"{Ruta}/{reserva.Id}", Reserva(e, personas: 2), Json.Opciones);
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    // ---------- RN-146: el plano avisa la próxima reserva ----------
+
+    private static async Task<MesaDto> MesaEnElPlanoAsync(HttpClient cliente, Guid mesaId) =>
+        (await cliente.GetFromJsonAsync<List<MesaDto>>("/api/mesas", Json.Opciones))!.Single(m => m.Id == mesaId);
+
+    [Fact]
+    public async Task El_plano_avisa_la_proxima_reserva_sin_datos_del_cliente()
+    {
+        var e = await PrepararAsync();
+        var segunda = await ReservarAsync(e.Cajero, Reserva(e, "20:00", e.Mesa1.Id, personas: 2));
+        var primera = await ReservarAsync(e.Cajero, Reserva(e, "12:00", e.Mesa1.Id, personas: 3));
+        await MoverAAsync(primera.Id, DateTime.UtcNow.AddMinutes(-90)); // empezó y el cliente aún no llega
+        await MoverAAsync(segunda.Id, DateTime.UtcNow.AddMinutes(60));
+
+        var mesa = await MesaEnElPlanoAsync(e.Mesero, e.Mesa1.Id);
+
+        Assert.Equal(3, mesa.ProximaReserva!.Personas); // la más cercana
+        Assert.False(mesa.Ocupada); // avisa, no ocupa
+        Assert.Null((await MesaEnElPlanoAsync(e.Mesero, e.Mesa2.Id)).ProximaReserva);
+        var json = await e.Mesero.GetStringAsync("/api/mesas");
+        Assert.DoesNotContain(e.Cliente.Nombres, json);
+        Assert.DoesNotContain(e.Cliente.Telefono!, json);
+
+        await LeerAsync(await PostAsync(e.Cajero, $"{Ruta}/{primera.Id}/cancelar"));
+        Assert.Equal(2, (await MesaEnElPlanoAsync(e.Mesero, e.Mesa1.Id)).ProximaReserva!.Personas);
+    }
+
+    [Theory]
+    [InlineData(130)] // faltan más de 2 horas
+    [InlineData(-130)] // ya terminó
+    public async Task Reserva_lejana_o_terminada_no_avisa(int minutos)
+    {
+        var e = await PrepararAsync();
+        var reserva = await ReservarAsync(e.Cajero, Reserva(e, mesaId: e.Mesa1.Id));
+        await MoverAAsync(reserva.Id, DateTime.UtcNow.AddMinutes(minutos));
+
+        Assert.Null((await MesaEnElPlanoAsync(e.Mesero, e.Mesa1.Id)).ProximaReserva);
     }
 
     // ---------- Seguridad y 404 ----------

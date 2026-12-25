@@ -122,7 +122,8 @@ para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se 
 `promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público, con `situacion` (RN-141) y `usada`; `PUT /api/pedidos/{id}/cliente` y
 `/api/pedidos/{id}/promocion` con `promociones.aplicar`: la promoción CALCULA el descuento único del pedido y se congela en él) y Reservas
 (`/api/reservas` con `reservas.gestionar`: agenda del día en hora de Lima, confirmar, cancelar, no asistió y llegada, que abre el pedido de
-salón con el cliente; una mesa no tiene dos reservas activas que se crucen: restricción de exclusión `ex_reservas_mesa_horario` con
+salón con el cliente y solo vale desde el día de la reserva (RN-145); el PUT exige la `version` leída (RN-144); el plano del salón
+avisa la próxima reserva de cada mesa sin datos del cliente (RN-146); una mesa no tiene dos reservas activas que se crucen: restricción de exclusión `ex_reservas_mesa_horario` con
 `btree_gist`, escrita a mano en la migración y traducida a 409 en `AppDbContext`).
 Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

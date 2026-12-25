@@ -111,12 +111,15 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeP
     /// que PostgreSQL resuelve con el índice parcial ux_pedidos_mesa_activa), no guardando un flag que podría desincronizarse.
     /// RN-119: el resumen de ese pedido sale en la MISMA consulta (sin N+1), pero solo si quien consulta puede verlo,
     /// con la misma regla que PedidoConsultas.Visibles (RN-32): con pedidos.ver_todos, todos; si no, solo los propios.
+    /// RN-146: la próxima reserva también sale aquí, para quien sea del local, porque no lleva datos del cliente.
     /// No se usa Visibles aquí porque el salón lo ve todo el personal del local, y Visibles exige pedidos.crear.
     /// </summary>
     private IQueryable<MesaDto> Proyectar(IQueryable<Mesa> mesas)
     {
         var verTodos = actual.TienePermiso(Permisos.PedidosVerTodos);
         var yo = actual.Id;
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var pronto = ahora.AddMinutes(Reserva.AvisoEnPlanoMinutos);
 
         return mesas.Select(m => new MesaDto(m.Id, m.Numero, m.Capacidad, m.Zona, m.Activa,
             db.Pedidos
@@ -134,6 +137,12 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeP
                     p.Mesero.Nombre,
                     p.Detalles.Where(d => d.EstadoCocina != EstadoCocina.Cancelado).Sum(d => d.Cantidad * d.PrecioUnitario) - p.Descuento,
                     p.Detalles.Count(d => d.EstadoCocina == EstadoCocina.Listo)))
+                .FirstOrDefault(),
+            db.Reservas
+                .Where(r => r.MesaId == m.Id && r.Inicio <= pronto && r.Fin > ahora
+                    && (r.Estado == EstadoReserva.Pendiente || r.Estado == EstadoReserva.Confirmada))
+                .OrderBy(r => r.Inicio)
+                .Select(r => new ProximaReservaMesaDto(r.Inicio, r.Personas))
                 .FirstOrDefault()));
     }
 }
