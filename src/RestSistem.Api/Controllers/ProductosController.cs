@@ -47,7 +47,7 @@ public sealed class ProductosController(IProductoService productos) : Controller
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ProductoDetalleDto> Actualizar(Guid id, GuardarProductoRequest request, CancellationToken ct) =>
+    public async Task<ProductoDetalleDto> Actualizar(Guid id, ActualizarProductoRequest request, CancellationToken ct) =>
         await productos.ActualizarAsync(id, request, ct);
 
     /// <summary>CU-12: ofrece el producto en una sede, o reemplaza su precio y visibilidad. Sin precio, toma el precio base.</summary>
@@ -55,6 +55,7 @@ public sealed class ProductosController(IProductoService productos) : Controller
     [ProducesResponseType<ProductoDetalleDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ProductoDetalleDto> Publicar(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct) =>
         await productos.PublicarAsync(id, localId, request, ct);

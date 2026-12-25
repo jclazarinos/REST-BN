@@ -12,7 +12,7 @@ public interface IMesaService
     Task<IReadOnlyList<MesaDto>> ListarAsync(ListarMesasQuery query, CancellationToken ct);
     Task<MesaDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<MesaDto> CrearAsync(GuardarMesaRequest request, CancellationToken ct);
-    Task<MesaDto> ActualizarAsync(Guid id, GuardarMesaRequest request, CancellationToken ct);
+    Task<MesaDto> ActualizarAsync(Guid id, ActualizarMesaRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -50,11 +50,24 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeP
         return await ObtenerAsync(mesa.Id, ct);
     }
 
-    public async Task<MesaDto> ActualizarAsync(Guid id, GuardarMesaRequest request, CancellationToken ct)
+    public async Task<MesaDto> ActualizarAsync(Guid id, ActualizarMesaRequest request, CancellationToken ct)
     {
         var localId = LocalDeLaSesion();
-        var mesa = await db.Mesas.FirstOrDefaultAsync(m => m.Id == id && m.LocalId == localId, ct)
+        var leida = await db.Mesas
+            .Where(m => m.Id == id && m.LocalId == localId)
+            .Select(m => new { Mesa = m, Version = EF.Property<uint>(m, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Mesa", id);
+
+        // RN-150: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leida.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó esta mesa después de que la abriste. Vuelve a cargarla e intenta de nuevo.");
+        }
+
+        var mesa = leida.Mesa;
         if (mesa.Activa && !request.Activa)
         {
             await ExigirSinUsoAsync(mesa, ct);
@@ -106,6 +119,9 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeP
         mesa.Activa = request.Activa;
     }
 
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura MesaConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
     /// <summary>
     /// RN-25: ocupada = tiene un pedido Abierto o PorCobrar. Se calcula en la misma consulta (una subconsulta por fila
     /// que PostgreSQL resuelve con el índice parcial ux_pedidos_mesa_activa), no guardando un flag que podría desincronizarse.
@@ -143,6 +159,7 @@ internal sealed class MesaService(IAppDbContext db, IUsuarioActual actual, TimeP
                     && (r.Estado == EstadoReserva.Pendiente || r.Estado == EstadoReserva.Confirmada))
                 .OrderBy(r => r.Inicio)
                 .Select(r => new ProximaReservaMesaDto(r.Inicio, r.Personas))
-                .FirstOrDefault()));
+                .FirstOrDefault(),
+            EF.Property<uint>(m, PropiedadVersion)));
     }
 }

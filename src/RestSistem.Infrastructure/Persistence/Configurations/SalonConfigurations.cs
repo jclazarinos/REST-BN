@@ -7,6 +7,9 @@ namespace RestSistem.Infrastructure.Persistence.Configurations;
 
 internal sealed class MesaConfiguration : IEntityTypeConfiguration<Mesa>
 {
+    /// <summary>RN-150: xmin de PostgreSQL como versión de la mesa. Propiedad sombra: el dominio no la conoce.</summary>
+    internal const string VersionMesa = "Version";
+
     public void Configure(EntityTypeBuilder<Mesa> builder)
     {
         builder.ToTable("mesas", t => t.HasCheckConstraint("ck_mesas_capacidad", "capacidad > 0"));
@@ -18,6 +21,8 @@ internal sealed class MesaConfiguration : IEntityTypeConfiguration<Mesa>
 
         // Restrict: un local con mesas no se borra (además, los locales solo se desactivan).
         builder.HasOne(m => m.Local).WithMany().HasForeignKey(m => m.LocalId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property<uint>(VersionMesa).IsRowVersion();
     }
 }
 

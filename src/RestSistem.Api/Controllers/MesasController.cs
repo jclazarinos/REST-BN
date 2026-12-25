@@ -50,6 +50,6 @@ public sealed class MesasController(IMesaService mesas) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<MesaDto> Actualizar(Guid id, GuardarMesaRequest request, CancellationToken ct) =>
+    public async Task<MesaDto> Actualizar(Guid id, ActualizarMesaRequest request, CancellationToken ct) =>
         await mesas.ActualizarAsync(id, request, ct);
 }

@@ -47,7 +47,7 @@ public sealed class PromocionesTests(ApiFactory api)
         var producto = (await (await duenio.PostAsJsonAsync("/api/productos",
                 new { categoriaId, nombre = Json.Unico(nombre), precioBase = precio, requiereCocina = false }))
             .Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!;
-        (await duenio.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { })).EnsureSuccessStatusCode();
+        (await duenio.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { anterior = (object?)null })).EnsureSuccessStatusCode();
         return producto.Id;
     }
 
@@ -61,7 +61,8 @@ public sealed class PromocionesTests(ApiFactory api)
         DateOnly? desde = null,
         DateOnly? hasta = null,
         bool activa = true,
-        string? nombre = null) => new
+        string? nombre = null,
+        uint version = 0) => new
         {
             nombre = nombre ?? Json.Unico("Promo"),
             tipoDescuento,
@@ -71,6 +72,7 @@ public sealed class PromocionesTests(ApiFactory api)
             dirigidaA,
             activa,
             locales,
+            version,
         };
 
     private static async Task<PromocionDto> CrearPromoAsync(HttpClient duenio, object cuerpo)
@@ -143,7 +145,7 @@ public sealed class PromocionesTests(ApiFactory api)
         var otroLocal = await api.CrearLocalAsync();
         var promo = await CrearPromoAsync(e);
 
-        var resp = await e.Duenio.PutAsJsonAsync($"{Ruta}/{promo.Id}", Promo([otroLocal], valor: 25m, activa: false), Json.Opciones);
+        var resp = await e.Duenio.PutAsJsonAsync($"{Ruta}/{promo.Id}", Promo([otroLocal], valor: 25m, activa: false, version: promo.Version), Json.Opciones);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var editada = (await resp.Content.ReadFromJsonAsync<PromocionDto>(Json.Opciones))!;
 
@@ -264,7 +266,7 @@ public sealed class PromocionesTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Eliminar_en_uso_409_aunque_ya_se_haya_quitado_del_pedido()
+    public async Task Eliminar_en_uso_409()
     {
         var e = await PrepararAsync();
         var promo = await CrearPromoAsync(e);
@@ -545,7 +547,7 @@ public sealed class PromocionesTests(ApiFactory api)
         var pedido = await AbiertoAsync(e, e.Lomo);
         await LeerPedidoAsync(await AplicarAsync(e.Cajero, pedido.Id, promo.Id));
 
-        (await e.Duenio.PutAsJsonAsync($"{Ruta}/{promo.Id}", Promo([e.LocalId], valor: 50m, activa: false), Json.Opciones))
+        (await e.Duenio.PutAsJsonAsync($"{Ruta}/{promo.Id}", Promo([e.LocalId], valor: 50m, activa: false, version: promo.Version), Json.Opciones))
             .EnsureSuccessStatusCode();
         var conGaseosa = await LeerPedidoAsync(await e.Mesero.PostAsJsonAsync($"/api/pedidos/{pedido.Id}/detalles",
             new { detalles = new[] { new { productoId = e.Gaseosa } } }, Json.Opciones));

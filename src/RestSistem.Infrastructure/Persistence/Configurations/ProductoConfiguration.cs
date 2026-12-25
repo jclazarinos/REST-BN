@@ -7,6 +7,9 @@ namespace RestSistem.Infrastructure.Persistence.Configurations;
 
 internal sealed class ProductoConfiguration : IEntityTypeConfiguration<Producto>
 {
+    /// <summary>RN-150: xmin de PostgreSQL como versión del producto. Propiedad sombra: el dominio no la conoce.</summary>
+    internal const string VersionProducto = "Version";
+
     public void Configure(EntityTypeBuilder<Producto> builder)
     {
         builder.ToTable("productos");
@@ -19,6 +22,8 @@ internal sealed class ProductoConfiguration : IEntityTypeConfiguration<Producto>
         // Restrict: una categoría con productos no se borra (el servicio responde 409 antes de llegar aquí).
         // EF crea el índice de categoria_id por ser FK.
         builder.HasOne(p => p.Categoria).WithMany().HasForeignKey(p => p.CategoriaId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property<uint>(VersionProducto).IsRowVersion();
     }
 }
 
@@ -29,7 +34,9 @@ internal sealed class ProductoLocalConfiguration : IEntityTypeConfiguration<Prod
         builder.ToTable("producto_locales");
         builder.HasKey(pl => new { pl.ProductoId, pl.LocalId });
 
-        builder.Property(pl => pl.Precio).HasPrecision(10, 2);
+        // RN-151: dos cambios de precio en el mismo instante chocan. Sin xmin: "agotado hoy" vive en esta fila y lo marca la cocina.
+        builder.Property(pl => pl.Precio).HasPrecision(10, 2).IsConcurrencyToken();
+        builder.Property(pl => pl.Visible).IsConcurrencyToken();
 
         // La oferta no tiene sentido sin el producto o sin la sede.
         builder.HasOne(pl => pl.Producto).WithMany(p => p.Locales).HasForeignKey(pl => pl.ProductoId).OnDelete(DeleteBehavior.Cascade);

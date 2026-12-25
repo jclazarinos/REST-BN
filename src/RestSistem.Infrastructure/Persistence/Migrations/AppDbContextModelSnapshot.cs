@@ -869,6 +869,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("telefono");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_locales");
 
@@ -908,6 +914,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Property<int>("Numero")
                         .HasColumnType("integer")
                         .HasColumnName("numero");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("Zona")
                         .HasMaxLength(50)
@@ -1293,6 +1305,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("requiere_cocina");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_productos");
 
@@ -1329,11 +1347,13 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnName("creado_en");
 
                     b.Property<decimal>("Precio")
+                        .IsConcurrencyToken()
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("precio");
 
                     b.Property<bool>("Visible")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean")
                         .HasColumnName("visible");
 
@@ -1391,6 +1411,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("valor");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<DateOnly>("VigenteDesde")
                         .HasColumnType("date")

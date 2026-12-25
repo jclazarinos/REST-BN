@@ -51,7 +51,7 @@ public sealed class DeliveryTests(ApiFactory api)
         var producto = (await (await superAdmin.PostAsJsonAsync("/api/productos",
                 new { categoriaId, nombre = Json.Unico(nombre), precioBase = precio, requiereCocina }))
             .Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!;
-        (await superAdmin.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { })).EnsureSuccessStatusCode();
+        (await superAdmin.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { anterior = (object?)null })).EnsureSuccessStatusCode();
         return producto.Id;
     }
 

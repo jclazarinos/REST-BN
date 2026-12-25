@@ -45,6 +45,6 @@ public sealed class LocalesController(ILocalService locales) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<LocalDto> Actualizar(Guid id, GuardarLocalRequest request, CancellationToken ct) =>
+    public async Task<LocalDto> Actualizar(Guid id, ActualizarLocalRequest request, CancellationToken ct) =>
         await locales.ActualizarAsync(id, request, ct);
 }

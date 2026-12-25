@@ -12,7 +12,7 @@ public interface IProductoService
     Task<ResultadoPaginado<ProductoDto>> ListarAsync(ListarProductosQuery query, CancellationToken ct);
     Task<ProductoDetalleDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<ProductoDetalleDto> CrearAsync(GuardarProductoRequest request, CancellationToken ct);
-    Task<ProductoDetalleDto> ActualizarAsync(Guid id, GuardarProductoRequest request, CancellationToken ct);
+    Task<ProductoDetalleDto> ActualizarAsync(Guid id, ActualizarProductoRequest request, CancellationToken ct);
     Task<ProductoDetalleDto> PublicarAsync(Guid id, Guid localId, PublicarProductoRequest request, CancellationToken ct);
     Task RetirarAsync(Guid id, Guid localId, CancellationToken ct);
     Task<CartaCompletadaDto> CompletarCartaAsync(Guid localId, CompletarCartaRequest request, CancellationToken ct);
@@ -59,7 +59,7 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
                 p.Locales.OrderBy(pl => pl.Local.Nombre)
                     .Select(pl => new ProductoSedeDto(pl.LocalId, pl.Local.Nombre, pl.Precio, pl.Visible))
                     .ToList(),
-                p.CreadoEn, p.ActualizadoEn))
+                p.CreadoEn, p.ActualizadoEn, EF.Property<uint>(p, PropiedadVersion)))
             .FirstOrDefaultAsync(ct)
         ?? throw new NoEncontradoException("Producto", id);
 
@@ -72,10 +72,23 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         return await ObtenerAsync(producto.Id, ct);
     }
 
-    public async Task<ProductoDetalleDto> ActualizarAsync(Guid id, GuardarProductoRequest request, CancellationToken ct)
+    public async Task<ProductoDetalleDto> ActualizarAsync(Guid id, ActualizarProductoRequest request, CancellationToken ct)
     {
-        var producto = await db.Productos.FirstOrDefaultAsync(p => p.Id == id, ct)
+        var leido = await db.Productos
+            .Where(p => p.Id == id)
+            .Select(p => new { Producto = p, Version = EF.Property<uint>(p, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Producto", id);
+
+        // RN-150: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leido.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó este producto después de que lo abriste. Vuelve a cargarlo e intenta de nuevo.");
+        }
+
+        var producto = leido.Producto;
         await AplicarAsync(producto, request, esNuevo: false, ct);
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(producto.Id, ct);
@@ -110,6 +123,7 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         var precio = request.Precio ?? producto.PrecioBase;
 
         var oferta = await db.ProductoLocales.FirstOrDefaultAsync(pl => pl.ProductoId == id && pl.LocalId == localId, ct);
+        ExigirLoQueSeVeia(oferta, request.Anterior, local.Nombre);
         if (oferta is null)
         {
             db.ProductoLocales.Add(new ProductoLocal { ProductoId = id, LocalId = localId, Precio = precio, Visible = request.Visible });
@@ -123,6 +137,20 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
 
         await db.SaveChangesAsync(ct);
         return await ObtenerAsync(id, ct);
+    }
+
+    /// <summary>
+    /// RN-151: quien cambia un precio decide sobre lo que ve. Si entretanto otra persona lo cambió, lo ocultó, lo publicó o
+    /// lo retiró, 409. Si ocurre después de esta lectura, lo ataja el UPDATE (precio y visible son tokens de concurrencia)
+    /// o la clave primaria al insertar.
+    /// </summary>
+    private static void ExigirLoQueSeVeia(ProductoLocal? oferta, OfertaVistaRequest? vista, string local)
+    {
+        if (oferta?.Precio != vista?.Precio || oferta?.Visible != vista?.Visible)
+        {
+            throw new ConflictoException(
+                $"Otra persona cambió este producto en '{local}' después de que lo abriste. Vuelve a cargarlo e intenta de nuevo.");
+        }
     }
 
     /// <summary>CU-12: el producto deja de existir en esa sede (RN-20). El catálogo maestro no cambia.</summary>
@@ -168,6 +196,9 @@ internal sealed class ProductoService(IAppDbContext db) : IProductoService
         await db.SaveChangesAsync(ct);
         return new CartaCompletadaDto(faltantes.Count);
     }
+
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura ProductoConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
 
     private async Task ExigirCategoriaActivaAsync(Guid categoriaId, CancellationToken ct)
     {

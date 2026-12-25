@@ -9,6 +9,7 @@ using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Locales;
 
+/// <summary>Version: se devuelve tal cual al guardar (RN-150).</summary>
 public sealed record LocalDto(
     Guid Id,
     string Nombre,
@@ -19,14 +20,11 @@ public sealed record LocalDto(
     bool ReservasHabilitadas,
     bool Activo,
     DateTime CreadoEn,
-    DateTime? ActualizadoEn)
-{
-    public static LocalDto Desde(Local l) => new(l.Id, l.Nombre, l.Direccion, l.Telefono, l.CodigoSunat,
-        l.DeliveryHabilitado, l.ReservasHabilitadas, l.Activo, l.CreadoEn, l.ActualizadoEn);
-}
+    DateTime? ActualizadoEn,
+    uint Version);
 
 /// <summary>Sirve para crear y para actualizar (en un local se editan todos sus campos a la vez).</summary>
-public sealed record GuardarLocalRequest
+public record GuardarLocalRequest
 {
     [Required, StringLength(Local.NombreMaxLength, MinimumLength = 2)]
     public required string Nombre { get; init; }
@@ -49,6 +47,13 @@ public sealed record GuardarLocalRequest
     public bool Activo { get; init; } = true;
 }
 
+public sealed record ActualizarLocalRequest : GuardarLocalRequest
+{
+    /// <summary>La versión que devolvió el local al abrirlo (RN-150). Si alguien lo cambió después, 409.</summary>
+    [Required]
+    public uint? Version { get; init; }
+}
+
 public sealed record ListarLocalesQuery : PaginacionQuery
 {
     [StringLength(100)]
@@ -62,7 +67,7 @@ public interface ILocalService
     Task<ResultadoPaginado<LocalDto>> ListarAsync(ListarLocalesQuery query, CancellationToken ct);
     Task<LocalDto> ObtenerAsync(Guid id, CancellationToken ct);
     Task<LocalDto> CrearAsync(GuardarLocalRequest request, CancellationToken ct);
-    Task<LocalDto> ActualizarAsync(Guid id, GuardarLocalRequest request, CancellationToken ct);
+    Task<LocalDto> ActualizarAsync(Guid id, ActualizarLocalRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -85,19 +90,12 @@ internal sealed class LocalService(IAppDbContext db) : ILocalService
             q = q.Where(l => l.Activo);
         }
 
-        return await q
-            .OrderBy(l => l.Nombre)
-            .Select(l => new LocalDto(l.Id, l.Nombre, l.Direccion, l.Telefono, l.CodigoSunat,
-                l.DeliveryHabilitado, l.ReservasHabilitadas, l.Activo, l.CreadoEn, l.ActualizadoEn))
-            .PaginarAsync(query, ct);
+        return await Proyectar(q.OrderBy(l => l.Nombre)).PaginarAsync(query, ct);
     }
 
-    public async Task<LocalDto> ObtenerAsync(Guid id, CancellationToken ct)
-    {
-        var local = await db.Locales.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct)
+    public async Task<LocalDto> ObtenerAsync(Guid id, CancellationToken ct) =>
+        await Proyectar(db.Locales.AsNoTracking().Where(l => l.Id == id)).FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Local", id);
-        return LocalDto.Desde(local);
-    }
 
     public async Task<LocalDto> CrearAsync(GuardarLocalRequest request, CancellationToken ct)
     {
@@ -105,13 +103,26 @@ internal sealed class LocalService(IAppDbContext db) : ILocalService
         await AplicarAsync(local, request, ct);
         db.Locales.Add(local);
         await db.SaveChangesAsync(ct);
-        return LocalDto.Desde(local);
+        return await ObtenerAsync(local.Id, ct);
     }
 
-    public async Task<LocalDto> ActualizarAsync(Guid id, GuardarLocalRequest request, CancellationToken ct)
+    public async Task<LocalDto> ActualizarAsync(Guid id, ActualizarLocalRequest request, CancellationToken ct)
     {
-        var local = await db.Locales.FirstOrDefaultAsync(l => l.Id == id, ct)
+        var leido = await db.Locales
+            .Where(l => l.Id == id)
+            .Select(l => new { Local = l, Version = EF.Property<uint>(l, PropiedadVersion) })
+            .FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Local", id);
+
+        // RN-150: la versión viajó hasta la pantalla y volvió. Si alguien guarda después de esta lectura, lo ataja el
+        // UPDATE con "AND xmin = @leido" (también 409).
+        if (leido.Version != request.Version)
+        {
+            throw new ConflictoException(
+                "Otra persona modificó este local después de que lo abriste. Vuelve a cargarlo e intenta de nuevo.");
+        }
+
+        var local = leido.Local;
         if (local.Activo && !request.Activo)
         {
             await ComprobarQueSePuedeDesactivarAsync(local, ct);
@@ -119,7 +130,7 @@ internal sealed class LocalService(IAppDbContext db) : ILocalService
 
         await AplicarAsync(local, request, ct);
         await db.SaveChangesAsync(ct);
-        return LocalDto.Desde(local);
+        return await ObtenerAsync(local.Id, ct);
     }
 
     /// <summary>
@@ -155,6 +166,13 @@ internal sealed class LocalService(IAppDbContext db) : ILocalService
                 $"No puedes desactivar '{local.Nombre}': tiene {string.Join(" y ", pendientes)}. Ciérralos primero.");
         }
     }
+
+    /// <summary>La versión (xmin) es una propiedad sombra: el dominio no sabe de persistencia. La configura LocalConfiguration.</summary>
+    private const string PropiedadVersion = "Version";
+
+    private static IQueryable<LocalDto> Proyectar(IQueryable<Local> locales) =>
+        locales.Select(l => new LocalDto(l.Id, l.Nombre, l.Direccion, l.Telefono, l.CodigoSunat,
+            l.DeliveryHabilitado, l.ReservasHabilitadas, l.Activo, l.CreadoEn, l.ActualizadoEn, EF.Property<uint>(l, PropiedadVersion)));
 
     private async Task AplicarAsync(Local local, GuardarLocalRequest request, CancellationToken ct)
     {

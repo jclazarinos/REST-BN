@@ -23,7 +23,7 @@ public sealed record ProductoDto(
 /// <summary>Oferta del producto en una sede (precio y visibilidad de ese local).</summary>
 public sealed record ProductoSedeDto(Guid LocalId, string Local, decimal Precio, bool Visible);
 
-/// <summary>Detalle: el producto con todas las sedes donde se ofrece.</summary>
+/// <summary>Detalle: el producto con todas las sedes donde se ofrece. Version: se devuelve tal cual al guardar (RN-150).</summary>
 public sealed record ProductoDetalleDto(
     Guid Id,
     Guid CategoriaId,
@@ -35,10 +35,11 @@ public sealed record ProductoDetalleDto(
     bool Activo,
     IReadOnlyList<ProductoSedeDto> Sedes,
     DateTime CreadoEn,
-    DateTime? ActualizadoEn);
+    DateTime? ActualizadoEn,
+    uint Version);
 
 /// <summary>Sirve para crear y para actualizar (se editan todos los campos a la vez, como en locales).</summary>
-public sealed record GuardarProductoRequest
+public record GuardarProductoRequest
 {
     [Required]
     public required Guid? CategoriaId { get; init; }
@@ -60,9 +61,17 @@ public sealed record GuardarProductoRequest
     public bool Activo { get; init; } = true;
 }
 
+public sealed record ActualizarProductoRequest : GuardarProductoRequest
+{
+    /// <summary>La versión que devolvió el producto al abrirlo (RN-150). Si alguien lo cambió después, 409.</summary>
+    [Required]
+    public uint? Version { get; init; }
+}
+
 /// <summary>
 /// Ofrecer un producto en una sede (PUT: crea o reemplaza la oferta).
 /// Sin precio, la sede toma el precio base del producto (RN-59). "Agotado hoy" no se toca aquí: lo controla el local.
+/// Anterior (RN-151): lo que mostraba la pantalla. Si ya no es lo guardado, 409.
 /// </summary>
 public sealed record PublicarProductoRequest
 {
@@ -71,6 +80,22 @@ public sealed record PublicarProductoRequest
 
     /// <summary>Si se muestra en la carta de esa sede.</summary>
     public bool Visible { get; init; } = true;
+
+    /// <summary>La oferta que mostraba la pantalla; null si no estaba publicado. Hay que enviarla siempre.</summary>
+    public required OfertaVistaRequest? Anterior { get; init; }
+}
+
+/// <summary>
+/// RN-151: el precio y la visibilidad que alguien tenía delante al decidir. Va por valores y no por versión (xmin) porque
+/// "agotado hoy" está en la misma fila: cada vez que la cocina lo marcara, el cambio de precio daría un conflicto falso.
+/// </summary>
+public sealed record OfertaVistaRequest
+{
+    [Required]
+    public decimal? Precio { get; init; }
+
+    [Required]
+    public bool? Visible { get; init; }
 }
 
 /// <summary>CU-65: qué completar en la carta de una sede. Sin categoría, todas.</summary>

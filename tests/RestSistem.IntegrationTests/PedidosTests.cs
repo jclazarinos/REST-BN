@@ -56,7 +56,7 @@ public sealed class PedidosTests(ApiFactory api)
         var resp = await superAdmin.PostAsJsonAsync("/api/productos",
             new { categoriaId, nombre = Json.Unico(nombre), precioBase, requiereCocina });
         var producto = (await resp.Content.ReadFromJsonAsync<ProductoDetalleDto>(Json.Opciones))!;
-        (await superAdmin.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { precio = precioSede })).EnsureSuccessStatusCode();
+        (await superAdmin.PutAsJsonAsync($"/api/productos/{producto.Id}/locales/{localId}", new { precio = precioSede, anterior = (object?)null })).EnsureSuccessStatusCode();
         return producto.Id;
     }
 
@@ -250,7 +250,7 @@ public sealed class PedidosTests(ApiFactory api)
     public async Task Mesa_inactiva_422()
     {
         var e = await PrepararAsync();
-        (await e.Admin.PutAsJsonAsync($"/api/mesas/{e.Mesa.Id}", new { numero = 1, capacidad = 4, activa = false })).EnsureSuccessStatusCode();
+        (await e.Admin.PutAsJsonAsync($"/api/mesas/{e.Mesa.Id}", new { numero = 1, capacidad = 4, activa = false, version = e.Mesa.Version })).EnsureSuccessStatusCode();
 
         var resp = await e.Mesero.PostAsJsonAsync(Ruta, new { tipo = "Salon", mesaId = e.Mesa.Id });
 
@@ -325,7 +325,7 @@ public sealed class PedidosTests(ApiFactory api)
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
 
-        (await e.SuperAdmin.PutAsJsonAsync($"/api/productos/{e.Plato}/locales/{e.LocalId}", new { precio = 50m })).EnsureSuccessStatusCode();
+        (await e.SuperAdmin.PutAsJsonAsync($"/api/productos/{e.Plato}/locales/{e.LocalId}", new { precio = 50m, anterior = new { precio = 35m, visible = true } })).EnsureSuccessStatusCode();
 
         var despues = await e.Mesero.GetFromJsonAsync<PedidoDto>($"{Ruta}/{pedido.Id}", Json.Opciones);
         Assert.Equal(35m, Assert.Single(despues!.Detalles).PrecioUnitario);

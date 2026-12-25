@@ -10,6 +10,7 @@ public sealed record SedePromocionDto(Guid LocalId, string Nombre);
 
 /// <summary>
 /// Situacion: RN-141, a la fecha de Lima. Usada: algún pedido la tiene, así que no se puede borrar (RN-107).
+/// Version: se devuelve tal cual al guardar (RN-150); cambiar solo sus sedes también la cambia.
 /// </summary>
 public sealed record PromocionDto(
     Guid Id,
@@ -24,13 +25,14 @@ public sealed record PromocionDto(
     SituacionPromocion Situacion,
     bool Usada,
     IReadOnlyList<SedePromocionDto> Sedes,
-    DateTime CreadoEn);
+    DateTime CreadoEn,
+    uint Version);
 
 /// <summary>
 /// POST y PUT (el PUT reemplaza todo, sedes incluidas). RN-103 de forma (400): valor &gt; 0 con 2 decimales, porcentaje
 /// hasta 100, fin no anterior al inicio y al menos una sede. Fechas del calendario de Lima, ambas incluidas.
 /// </summary>
-public sealed record GuardarPromocionRequest : IValidatableObject
+public record GuardarPromocionRequest : IValidatableObject
 {
     [Required, StringLength(Promocion.NombreMaxLength)]
     public string? Nombre { get; init; }
@@ -74,6 +76,13 @@ public sealed record GuardarPromocionRequest : IValidatableObject
 
     internal DatosPromocion Datos() => new(Nombre!, Descripcion, TipoDescuento!.Value, Valor!.Value, VigenteDesde!.Value,
         VigenteHasta, DirigidaA, Activa);
+}
+
+public sealed record ActualizarPromocionRequest : GuardarPromocionRequest
+{
+    /// <summary>La versión que devolvió la promoción al abrirla (RN-150). Si alguien la cambió después, 409.</summary>
+    [Required]
+    public uint? Version { get; init; }
 }
 
 public sealed record ListarPromocionesQuery : PaginacionQuery

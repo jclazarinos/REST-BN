@@ -132,7 +132,7 @@ Content-Type: application/json
   "requiereCocina": true
 }
 
-### Editar o desactivar (activo = false lo retira de todas las sedes)
+### Editar o desactivar (activo = false lo retira de todas las sedes). "version": la que devolvió el GET; si ya cambió, 409
 PUT {{host}}/api/productos/pega-aqui-id-del-producto
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -142,17 +142,20 @@ Content-Type: application/json
   "nombre": "Lomo saltado",
   "precioBase": 39.90,
   "requiereCocina": true,
-  "activo": false
+  "activo": false,
+  "version": 0
 }
 
 ### Publicar en una sede (o reemplazar precio/visibilidad). Sin "precio", toma el precio base.
+### "anterior": lo que se veía, p. ej. { "precio": 38.50, "visible": true }; null si no estaba publicado. Si ya cambió, 409
 PUT {{host}}/api/productos/pega-aqui-id-del-producto/locales/pega-aqui-id-del-local
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "precio": 42.00,
-  "visible": true
+  "visible": true,
+  "anterior": null
 }
 
 ### Retirar el producto de esa sede (el catálogo maestro no cambia)
@@ -193,7 +196,7 @@ Content-Type: application/json
   "zona": "Terraza"
 }
 
-### Editar o retirar (activa: false). No hay DELETE
+### Editar o retirar (activa: false). No hay DELETE. "version": la que devolvió el GET; si ya cambió, 409
 PUT {{host}}/api/mesas/pega-aqui-id-de-la-mesa
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -202,7 +205,8 @@ Content-Type: application/json
   "numero": 1,
   "capacidad": 6,
   "zona": "Terraza",
-  "activa": true
+  "activa": true,
+  "version": 0
 }
 
 ### ---------- Pedidos del local de la sesión ----------

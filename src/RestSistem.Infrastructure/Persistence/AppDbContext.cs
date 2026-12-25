@@ -119,6 +119,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         TocarPedidosConPartesModificadas();
         TocarTurnosConPagosNuevos();
         TocarRolesConPermisosModificados();
+        TocarPromocionesConSedesModificadas();
 
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
         foreach (var entry in ChangeTracker.Entries<IAuditable>())
@@ -139,14 +140,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // RN-73 (y RN-86, RN-109, RN-142, RN-148): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
+            // RN-73 (y RN-86, RN-109, RN-142, RN-148, RN-150, RN-151): otro guardó entre nuestra lectura y este guardado. No se guardó nada (todo va en
             // una transacción): hay que recargar y volver a decidir con los datos actuales.
             var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva"
                 : ex.Entries.Any(e => e.Entity is Cliente) ? "este cliente"
                 : ex.Entries.Any(e => e.Entity is Rol or RolPermiso) ? "este rol"
+                : ex.Entries.Any(e => e.Entity is Producto) ? "este producto"
+                : ex.Entries.Any(e => e.Entity is ProductoLocal) ? "el precio de este producto"
+                : ex.Entries.Any(e => e.Entity is Mesa) ? "esta mesa"
+                : ex.Entries.Any(e => e.Entity is Local) ? "este local"
+                : ex.Entries.Any(e => e.Entity is Promocion or PromocionLocal) ? "esta promoción"
                 : "este pedido";
             throw new ConflictoException(
-                $"Otra persona modificó {que} al mismo tiempo. Vuelve a cargarlo e intenta de nuevo.");
+                $"Otra persona modificó {que} al mismo tiempo. Vuelve a cargar e intenta de nuevo.");
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
@@ -211,6 +217,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         foreach (var rol in ChangeTracker.Entries<Rol>().Where(e => e.State == EntityState.Unchanged && rolIds.Contains(e.Entity.Id)))
         {
             rol.Property(r => r.ActualizadoEn).IsModified = true;
+        }
+    }
+
+    /// <summary>RN-150: lo mismo con las sedes de una promoción, que viven en promocion_locales.</summary>
+    private void TocarPromocionesConSedesModificadas()
+    {
+        var promocionIds = ChangeTracker.Entries<PromocionLocal>().Where(e => e.State is EntityState.Added or EntityState.Deleted)
+            .Select(e => e.Entity.PromocionId).ToHashSet();
+        foreach (var promocion in ChangeTracker.Entries<Promocion>()
+            .Where(e => e.State == EntityState.Unchanged && promocionIds.Contains(e.Entity.Id)))
+        {
+            promocion.Property(p => p.ActualizadoEn).IsModified = true;
         }
     }
 

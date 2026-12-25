@@ -7,6 +7,9 @@ namespace RestSistem.Infrastructure.Persistence.Configurations;
 
 internal sealed class LocalConfiguration : IEntityTypeConfiguration<Local>
 {
+    /// <summary>RN-150: xmin de PostgreSQL como versión del local. Propiedad sombra: el dominio no la conoce.</summary>
+    internal const string VersionLocal = "Version";
+
     public void Configure(EntityTypeBuilder<Local> builder)
     {
         builder.ToTable("locales");
@@ -17,5 +20,7 @@ internal sealed class LocalConfiguration : IEntityTypeConfiguration<Local>
         builder.Property(l => l.Direccion).HasMaxLength(Local.DireccionMaxLength).IsRequired();
         builder.Property(l => l.Telefono).HasMaxLength(Local.TelefonoMaxLength);
         builder.Property(l => l.CodigoSunat).HasMaxLength(Local.CodigoSunatMaxLength);
+
+        builder.Property<uint>(VersionLocal).IsRowVersion();
     }
 }
