@@ -15,7 +15,7 @@ public sealed class PedidoDeliveryTests
 
     private static Pedido Delivery() =>
         Pedido.AbrirDelivery(Guid.NewGuid(), Hoy, 7, Guid.NewGuid(), "Sin ají",
-            new DatosEntrega("Av. Arequipa 123", null, "Ana Pérez", "987654321"), null, null);
+            new DatosEntrega("Av. Arequipa 123", null, "Ana Pérez", "987654321"), null, null, Guid.NewGuid());
 
     private static PedidoDetalle Plato(Pedido p, bool requiereCocina = true) =>
         p.AgregarDetalle(Guid.NewGuid(), 1, 20m, null, requiereCocina, Ahora);
@@ -39,13 +39,13 @@ public sealed class PedidoDeliveryTests
     public void Abrir_normal_rechaza_delivery()
     {
         Assert.Throws<ReglaDominioException>(() =>
-            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Delivery, null, Guid.NewGuid(), null));
+            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Delivery, null, Guid.NewGuid(), null, Guid.NewGuid()));
     }
 
     [Fact]
     public void Pedido_que_no_es_delivery_no_se_despacha()
     {
-        var salon = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var salon = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
         Assert.Null(salon.Entrega);
         Assert.Throws<ReglaDominioException>(() => salon.Despachar(null, null, Ahora));
     }

@@ -35,7 +35,7 @@ public sealed class ConcurrenciaPedidosTests(ApiFactory api)
         var pedidoId = await api.ConDbAsync(async db =>
         {
             var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
-            var pedido = Pedido.Abrir(localId, DateOnly.FromDateTime(Ahora), 1, TipoPedido.ParaLlevar, null, meseroId, null);
+            var pedido = Pedido.Abrir(localId, DateOnly.FromDateTime(Ahora), 1, TipoPedido.ParaLlevar, null, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
             pedido.AgregarDetalle(producto.Id, 1, 35m, null, requiereCocina: true, Ahora);
             pedido.AgregarDetalle(producto.Id, 1, 5m, null, requiereCocina: true, Ahora);
             db.Pedidos.Add(pedido);

@@ -1104,6 +1104,10 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("tipo");
 
+                    b.Property<Guid?>("TurnoAperturaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turno_apertura_id");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -1126,6 +1130,9 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PromocionId")
                         .HasDatabaseName("ix_pedidos_promocion_id");
+
+                    b.HasIndex("TurnoAperturaId")
+                        .HasDatabaseName("ix_pedidos_turno_apertura_id");
 
                     b.HasIndex("LocalId", "Fecha", "Numero")
                         .IsUnique()
@@ -2099,6 +2106,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PromocionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_pedidos_promociones_promocion_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.TurnoCaja", null)
+                        .WithMany()
+                        .HasForeignKey("TurnoAperturaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pedidos_turnos_caja_turno_apertura_id");
 
                     b.Navigation("Cliente");
 

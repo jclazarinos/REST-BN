@@ -12,6 +12,7 @@ public interface IReporteService
     Task<ResumenVentasDto> VentasAsync(RangoFechasQuery query, CancellationToken ct);
     Task<IReadOnlyList<VentaProductoDto>> ProductosAsync(ReporteProductosQuery query, CancellationToken ct);
     Task<IReadOnlyList<VentaMeseroDto>> MeserosAsync(RangoFechasQuery query, CancellationToken ct);
+    Task<IReadOnlyList<VentaCajaDto>> CajasAsync(RangoFechasQuery query, CancellationToken ct);
 }
 
 /// <summary>
@@ -145,6 +146,60 @@ internal sealed class ReporteService(IAppDbContext db, IUsuarioActual actual, Ti
             })
             .OrderByDescending(x => x.Total).ThenBy(x => x.Mesero)
             .ToList();
+    }
+
+    /// <summary>
+    /// CU-69: lo atendido y lo cobrado por turno, del más reciente al más antiguo, y al final los pedidos sin caja
+    /// registrada. Solo ventas del rango (RN-95), así que cada columna suma el total del resumen (RN-98).
+    /// </summary>
+    public async Task<IReadOnlyList<VentaCajaDto>> CajasAsync(RangoFechasQuery query, CancellationToken ct)
+    {
+        var (localId, desde, hasta) = Rango(query);
+
+        var pedidosPorTurno = await Pagados(localId, desde, hasta)
+            .GroupBy(p => p.TurnoAperturaId)
+            .Select(g => new { g.Key, Pedidos = g.Count(), Descuento = g.Sum(p => p.Descuento) })
+            .ToListAsync(ct);
+        var brutoPorTurno = await PlatosVendidos(localId, desde, hasta)
+            .GroupBy(d => d.Pedido.TurnoAperturaId)
+            .Select(g => new { g.Key, Bruto = g.Sum(d => d.Cantidad * d.PrecioUnitario) })
+            .ToListAsync(ct);
+        var cobradoPorTurno = await (
+                from pago in db.Pagos
+                join cuenta in db.Cuentas on pago.CuentaId equals cuenta.Id
+                where pago.AnuladoEn == null // RN-125
+                    && cuenta.Pedido.LocalId == localId && cuenta.Pedido.Estado == EstadoPedido.Pagado
+                    && cuenta.Pedido.Fecha >= desde && cuenta.Pedido.Fecha <= hasta
+                group pago by pago.TurnoCajaId into g
+                select new { g.Key, Cobrado = g.Sum(p => p.Monto) })
+            .ToDictionaryAsync(x => x.Key, x => x.Cobrado, ct);
+
+        var turnoIds = pedidosPorTurno.Where(x => x.Key != null).Select(x => x.Key!.Value).Union(cobradoPorTurno.Keys).ToList();
+        var turnos = await db.TurnosCaja.AsNoTracking().Where(t => turnoIds.Contains(t.Id))
+            .OrderByDescending(t => t.CreadoEn).ThenByDescending(t => t.Id)
+            .Select(t => new { t.Id, t.Cajero.Nombre, t.CreadoEn })
+            .ToListAsync(ct);
+
+        (int Pedidos, decimal Total) Atendido(Guid? turnoId)
+        {
+            var fila = pedidosPorTurno.SingleOrDefault(x => x.Key == turnoId);
+            var bruto = brutoPorTurno.SingleOrDefault(x => x.Key == turnoId)?.Bruto ?? 0;
+            return fila is null ? (0, 0m) : (fila.Pedidos, bruto - fila.Descuento);
+        }
+
+        var filas = turnos.Select(t =>
+        {
+            var (pedidos, total) = Atendido(t.Id);
+            return new VentaCajaDto(t.Id, t.Nombre, t.CreadoEn, pedidos, total, cobradoPorTurno.GetValueOrDefault(t.Id));
+        }).ToList();
+
+        var (sinCaja, totalSinCaja) = Atendido(null);
+        if (sinCaja > 0)
+        {
+            filas.Add(new VentaCajaDto(null, null, null, sinCaja, totalSinCaja, 0));
+        }
+
+        return filas;
     }
 
     // ---------- Consultas base ----------

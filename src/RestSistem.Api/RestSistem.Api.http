@@ -372,6 +372,10 @@ Content-Type: application/json
   "montoInicial": 100.00
 }
 
+### Caja abierta (CU-68): ¿se pueden abrir pedidos? Cualquier sesión del local
+GET {{host}}/api/caja/estado
+Authorization: Bearer {{token}}
+
 ### Mi turno: lo cobrado por método y el efectivo esperado hasta ahora
 GET {{host}}/api/caja/turnos/actual
 Authorization: Bearer {{token}}

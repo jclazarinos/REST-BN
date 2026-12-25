@@ -223,8 +223,8 @@ public sealed class AjustarPagoTests(ApiFactory api)
         var (pedidoId, pagoId) = await PagarLomoAsync(e, e.CajeroAyer);
         (await e.Admin.PostAsJsonAsync($"/api/pedidos/{pedidoId}/pagos/{pagoId}/anular", new { motivo = "Duplicado" }, Json.Opciones))
             .EnsureSuccessStatusCode();
+        var hoy = await AbrirTurnoAsync(e.CajeroHoy); // antes de cerrar: el pedido volvió a PorCobrar (RN-154)
         await CerrarTurnoAsync(e.CajeroAyer, 100m);
-        var hoy = await AbrirTurnoAsync(e.CajeroHoy);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await AjustarAsync(e.Admin, pedidoId, pagoId, Cuerpo(hoy.Id))).StatusCode);
     }

@@ -15,7 +15,7 @@ public sealed class PedidoCobroTests
     private static readonly Guid Turno = Guid.NewGuid();
 
     private static Pedido ParaLlevar() =>
-        Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
 
     private static PedidoDetalle Plato(Pedido p, decimal precio, int cantidad = 1) =>
         p.AgregarDetalle(Guid.NewGuid(), cantidad, precio, null, requiereCocina: false, Ahora);

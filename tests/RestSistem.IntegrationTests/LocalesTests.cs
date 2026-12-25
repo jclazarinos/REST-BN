@@ -199,7 +199,7 @@ public sealed class LocalesTests(ApiFactory api)
             var meseroId = await db.Usuarios.Where(u => u.Email == ApiFactory.AdminEmail).Select(u => u.Id).SingleAsync();
             for (var numero = 1; numero <= 4; numero++)
             {
-                db.Pedidos.Add(Pedido.Abrir(localId, new DateOnly(2026, 12, 24), numero, TipoPedido.ParaLlevar, null, meseroId, null));
+                db.Pedidos.Add(Pedido.Abrir(localId, new DateOnly(2026, 12, 24), numero, TipoPedido.ParaLlevar, null, meseroId, null, await api.CrearCajaAsync(localId, abierta: false)));
             }
 
             return await db.SaveChangesAsync();
@@ -230,7 +230,7 @@ public sealed class LocalesTests(ApiFactory api)
         {
             var meseroId = await db.Usuarios.Where(u => u.Email == ApiFactory.AdminEmail).Select(u => u.Id).SingleAsync();
             await db.Locales.Where(l => l.Id == localId).ExecuteUpdateAsync(s => s.SetProperty(l => l.Activo, false));
-            db.Pedidos.Add(Pedido.Abrir(localId, new DateOnly(2026, 12, 24), 1, TipoPedido.ParaLlevar, null, meseroId, null));
+            db.Pedidos.Add(Pedido.Abrir(localId, new DateOnly(2026, 12, 24), 1, TipoPedido.ParaLlevar, null, meseroId, null, await api.CrearCajaAsync(localId, abierta: false)));
             return await db.SaveChangesAsync();
         });
 

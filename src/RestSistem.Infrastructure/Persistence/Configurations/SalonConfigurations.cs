@@ -79,6 +79,10 @@ internal sealed class PedidoConfiguration : IEntityTypeConfiguration<Pedido>
         builder.HasOne(p => p.Mesa).WithMany().HasForeignKey(p => p.MesaId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(p => p.Mesero).WithMany().HasForeignKey(p => p.MeseroId).OnDelete(DeleteBehavior.Restrict);
 
+        // RN-153: la caja de referencia. Sin navegación: TurnoCaja es otro agregado y solo se referencia por id. El índice
+        // de la FK (lo crea EF) sirve para "lo atendido en este turno".
+        builder.HasOne<TurnoCaja>().WithMany().HasForeignKey(p => p.TurnoAperturaId).OnDelete(DeleteBehavior.Restrict);
+
         // Fase 2. Un cliente no se borra (se anonimiza, RN-101) y una promoción usada tampoco (RN-107): Restrict.
         builder.HasOne(p => p.Cliente).WithMany().HasForeignKey(p => p.ClienteId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(p => p.Promocion).WithMany().HasForeignKey(p => p.PromocionId).OnDelete(DeleteBehavior.Restrict);

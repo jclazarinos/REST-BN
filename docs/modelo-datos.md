@@ -186,6 +186,7 @@ El estado libre/ocupada **no se guarda**: una mesa está ocupada si tiene un ped
 | cerrado_en | timestamptz NULL | |
 | motivo_cancelacion | varchar(200) NULL | obligatorio si está Cancelado (CHECK) |
 | cliente_id / promocion_id | uuid NULL | 🔮 fase 2 (no se crean aún) |
+| turno_apertura_id | uuid FK→turnos_caja NULL | 🆕 (2026-12-25, migración `AgregarCajaDeAperturaAlPedido`) Restrict, con índice. La caja de referencia (RN-153): la propia de quien abre el pedido o, si no, la abierta más reciente del local. Obligatoria en los nuevos; NULL solo en los anteriores, que no se rellenan |
 
 El total no se guarda: `SUM(cantidad × precio_unitario)` de los platos **no cancelados** `− descuento`.
 
@@ -196,6 +197,7 @@ El total no se guarda: `SUM(cantidad × precio_unitario)` de los platos **no can
 - Se puede abrir un pedido de salón **sin platos** (la mesa queda ocupada); pedir la cuenta exige al menos un plato no cancelado (422).
 - Solo se agregan platos en `Abierto`. El descuento es ≥ 0 y no supera el subtotal (422).
 - Cancelar el pedido cancela sus platos no entregados y libera la mesa.
+- 🆕 **Caja abierta (RN-152, 2026-12-25):** ningún pedido nuevo (salón, para llevar, delivery o llegada de reserva) sin al menos una caja abierta en el local → 422. Los ya abiertos siguen. `GET /api/caja/estado` le dice a cualquier sesión si la hay (CU-68).
 - Sin `pedidos.ver_todos`, el usuario ve solo los pedidos donde es mesero (los ajenos → 404).
 - **Ediciones simultáneas (RN-73, 2026-12-14):** concurrencia optimista con `xmin`, la columna de sistema de PostgreSQL (no se crea: la migración `ConcurrenciaPedido` es vacía en SQL). Todo cambio al pedido **o a sus platos** actualiza la fila de `pedidos` y el `UPDATE` exige el `xmin` leído; si otro guardó antes → 409 y no se guarda nada. Los platos solo se modifican con su pedido cargado.
 
@@ -276,6 +278,11 @@ cuenta_id FK (Cascade) · pedido_detalle_id FK (Restrict) · cantidad int > 0.
 ### 🆕 `turnos_caja`
 local_id FK · cajero_id FK (**un solo turno abierto por cajero**: índice único parcial `WHERE cerrado_en IS NULL`) ·
 monto_inicial · cerrado_en NULL · monto_esperado / monto_declarado / diferencia NULL (⭐ snapshot al cerrar) · observaciones NULL.
+
+🆕 2026-12-25, RN-152 a RN-154:
+- **La última caja abierta del local no se cierra** con pedidos `Abierto` o `PorCobrar`, de cualquier día (422, dice cuáles). Se cobran, o un administrador los cancela con su motivo (CU-21). Las demás cajas sí se cierran.
+- **Candado (`ICandadoCaja`):** abrir un pedido toma la fila del local con `FOR SHARE` y cerrar una caja con `FOR NO KEY UPDATE`, así no se cruzan. El `xmin` no basta: cada operación guarda filas distintas.
+- **Atendido y cobrado:** el detalle del turno (`atendido`) y `GET /api/reportes/cajas` (CU-69) separan los pedidos que nacieron con el turno del dinero que entró en él. Es informativo: el cuadre no cambia (RN-44).
 
 ### 🆕 `pagos`
 | Columna | Tipo | Regla |

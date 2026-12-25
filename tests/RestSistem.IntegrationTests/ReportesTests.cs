@@ -179,7 +179,7 @@ public sealed class ReportesTests(ApiFactory api)
         {
             var meseroId = await db.Usuarios.Where(u => u.Email == e.EmailMesero1).Select(u => u.Id).SingleAsync();
             var turno = TurnoCaja.Abrir(e.LocalId, meseroId, 0m);
-            var pedido = Pedido.Abrir(e.LocalId, ayer, 1, TipoPedido.ParaLlevar, null, meseroId, null);
+            var pedido = Pedido.Abrir(e.LocalId, ayer, 1, TipoPedido.ParaLlevar, null, meseroId, null, turno.Id);
             pedido.AgregarDetalle(e.Lomo, 1, 60m, null, requiereCocina: false, DateTime.UtcNow);
             pedido.PedirCuenta();
             db.TurnosCaja.Add(turno);

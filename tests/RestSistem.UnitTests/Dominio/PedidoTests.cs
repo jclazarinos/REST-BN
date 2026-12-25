@@ -14,7 +14,7 @@ public sealed class PedidoTests
     private static readonly DateTime Ahora = new(2026, 12, 14, 20, 0, 0, DateTimeKind.Utc);
 
     private static Pedido Salon() =>
-        Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Salon, Guid.NewGuid(), Guid.NewGuid(), null);
+        Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Salon, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
 
     private static PedidoDetalle Plato(Pedido p, int cantidad = 1, decimal precio = 10m, bool requiereCocina = true) =>
         p.AgregarDetalle(Guid.NewGuid(), cantidad, precio, null, requiereCocina, Ahora);
@@ -35,14 +35,22 @@ public sealed class PedidoTests
     public void Salon_sin_mesa_falla()
     {
         Assert.Throws<ReglaDominioException>(() =>
-            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Salon, null, Guid.NewGuid(), null));
+            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.Salon, null, Guid.NewGuid(), null, Guid.NewGuid()));
     }
 
     [Fact]
     public void Para_llevar_con_mesa_falla()
     {
         Assert.Throws<ReglaDominioException>(() =>
-            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, Guid.NewGuid(), Guid.NewGuid(), null));
+            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void Sin_caja_de_referencia_no_se_abre()
+    {
+        // RN-152 y RN-153
+        Assert.Throws<ReglaDominioException>(() =>
+            Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.Empty));
     }
 
     // ---------- Platos ----------
@@ -433,7 +441,7 @@ public sealed class PedidoTests
     [Fact]
     public void Cambiar_mesa_de_para_llevar_falla()
     {
-        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
 
         Assert.Throws<ReglaDominioException>(() => p.CambiarMesa(Guid.NewGuid()));
         Assert.Null(p.MesaId);

@@ -204,11 +204,11 @@ public sealed class MesasTests(ApiFactory api)
             var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
             var hoy = TimeProvider.System.HoyEnLima();
 
-            var abierto = Pedido.Abrir(localId, hoy, 1, TipoPedido.Salon, ocupada.Id, meseroId, null);
-            var porCobrar = Pedido.Abrir(localId, hoy, 2, TipoPedido.Salon, cobrando.Id, meseroId, null);
+            var abierto = Pedido.Abrir(localId, hoy, 1, TipoPedido.Salon, ocupada.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
+            var porCobrar = Pedido.Abrir(localId, hoy, 2, TipoPedido.Salon, cobrando.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
             porCobrar.AgregarDetalle(await ProductoCualquieraAsync(db), 1, 10m, null, false, DateTime.UtcNow);
             porCobrar.PedirCuenta();
-            var anulado = Pedido.Abrir(localId, hoy, 3, TipoPedido.Salon, cancelada.Id, meseroId, null);
+            var anulado = Pedido.Abrir(localId, hoy, 3, TipoPedido.Salon, cancelada.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
             anulado.Cancelar("Prueba", DateTime.UtcNow);
 
             db.Pedidos.AddRange(abierto, porCobrar, anulado);
@@ -238,8 +238,8 @@ public sealed class MesasTests(ApiFactory api)
             var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
             var hoy = TimeProvider.System.HoyEnLima();
             db.Pedidos.AddRange(
-                Pedido.Abrir(localId, hoy, 1, TipoPedido.Salon, mesa.Id, meseroId, null),
-                Pedido.Abrir(localId, hoy, 2, TipoPedido.Salon, mesa.Id, meseroId, null));
+                Pedido.Abrir(localId, hoy, 1, TipoPedido.Salon, mesa.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false)),
+                Pedido.Abrir(localId, hoy, 2, TipoPedido.Salon, mesa.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false)));
             return await db.SaveChangesAsync();
         }));
 
@@ -261,7 +261,7 @@ public sealed class MesasTests(ApiFactory api)
     private Task<Guid> AbrirPedidoAsync(Guid localId, Guid mesaId, Guid meseroId, int numero, bool pedirCuenta = false) =>
         api.ConDbAsync(async db =>
         {
-            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), numero, TipoPedido.Salon, mesaId, meseroId, null);
+            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), numero, TipoPedido.Salon, mesaId, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
             pedido.AgregarDetalle(await ProductoCualquieraAsync(db), 2, 12.50m, null, true, DateTime.UtcNow);
             if (pedirCuenta)
             {
@@ -339,7 +339,7 @@ public sealed class MesasTests(ApiFactory api)
         {
             var producto = await ProductoCualquieraAsync(db);
             var ahora = DateTime.UtcNow;
-            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesa.Id, meseroId, null);
+            var pedido = Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesa.Id, meseroId, null, await api.CrearCajaAsync(localId, abierta: false));
             pedido.AgregarDetalle(producto, 1, 4m, null, false, ahora);                // nace Listo (RN-66)
             var enCocina = pedido.AgregarDetalle(producto, 1, 6m, null, true, ahora);  // pasa a Listo en cocina
             pedido.AgregarDetalle(producto, 2, 10m, null, true, ahora);               // sigue Pendiente
@@ -386,7 +386,7 @@ public sealed class MesasTests(ApiFactory api)
     private Task<int> AbrirPedidoAsync(Guid localId, Guid mesaId) => api.ConDbAsync(async db =>
     {
         var meseroId = await db.Usuarios.Select(u => u.Id).FirstAsync();
-        db.Pedidos.Add(Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesaId, meseroId, null));
+        db.Pedidos.Add(Pedido.Abrir(localId, TimeProvider.System.HoyEnLima(), 1, TipoPedido.Salon, mesaId, meseroId, null, await api.CrearCajaAsync(localId, abierta: false)));
         return await db.SaveChangesAsync();
     });
 

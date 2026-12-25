@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using RestSistem.Application.Caja;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
@@ -29,6 +30,8 @@ internal sealed class DeliveryService(
     IAppDbContext db,
     IUsuarioActual actual,
     INumeradorPedidos numerador,
+    ICandadoCaja candado,
+    CajaAbierta caja,
     PlatosDelPedido platos,
     TimeProvider reloj) : IDeliveryService
 {
@@ -90,16 +93,22 @@ internal sealed class DeliveryService(
         var hoy = reloj.HoyEnLima();
         var ofertas = await platos.OfertasDisponiblesAsync(localId, request.Detalles, hoy, ct);
 
-        // Igual que en Salón: el número se pide al final, cuando todo lo validable ya se validó (RN-70).
-        var numero = await numerador.SiguienteAsync(localId, hoy, ct);
         var datos = new DatosEntrega(request.Direccion, request.Referencia, request.NombreContacto, request.TelefonoContacto);
-        var pedido = Pedido.AbrirDelivery(localId, hoy, numero, actual.Id, request.Observaciones, datos,
-            request.Proveedor, request.CostoEnvio);
-        platos.Agregar(pedido, request.Detalles, ofertas);
 
-        db.Pedidos.Add(pedido); // la entrega se inserta con él: es parte del agregado
-        await db.SaveChangesAsync(ct);
-        return await ObtenerAsync(pedido.Id, ct);
+        // Igual que en Salón: primero la caja abierta (RN-152) y al final el número, con todo lo demás validado (RN-70).
+        var pedidoId = await candado.CompartidoAsync(localId, async () =>
+        {
+            var turnoId = await caja.ExigirAsync(localId, ct);
+            var numero = await numerador.SiguienteAsync(localId, hoy, ct);
+            var pedido = Pedido.AbrirDelivery(localId, hoy, numero, actual.Id, request.Observaciones, datos,
+                request.Proveedor, request.CostoEnvio, turnoId);
+            platos.Agregar(pedido, request.Detalles, ofertas);
+
+            db.Pedidos.Add(pedido); // la entrega se inserta con él: es parte del agregado
+            await db.SaveChangesAsync(ct);
+            return pedido.Id;
+        }, ct);
+        return await ObtenerAsync(pedidoId, ct);
     }
 
     /// <summary>CU-26: Pendiente → EnCamino. RN-75 (todo Listo) y RN-76 (platos Entregado) los aplica la entidad.</summary>
