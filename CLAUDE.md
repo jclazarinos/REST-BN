@@ -105,7 +105,8 @@ Usa la skill `/venn-board` (diseñar, sincronizar, revisar). El orden es obligat
 ## Dominio (roles)
 
 `Admin` (todo), `Mesero` (mesas y pedidos), `Cocinero` (cola de cocina), `Cajero` (cobros y cierre de caja).
-Hechos: Acceso (locales, roles, permisos, personal con sus roles asignables (CU-66); con la caja abierta no se retira a nadie, RN-139), Carta (categorías, productos, publicación por sede y completar la carta de un local (RN-137), `GET /api/carta`, agotado hoy),
+Hechos: Acceso (locales, roles, permisos, personal con sus roles asignables (CU-66); con la caja abierta no se retira a nadie, RN-139; un rol: nadie lo gestiona con más permisos que los suyos,
+se guarda con su versión, y no pierde la caja con un turno abierto, RN-147 a RN-149), Carta (categorías, productos, publicación por sede y completar la carta de un local (RN-137), `GET /api/carta`, agotado hoy),
 Salón y pedidos (mesas (una en uso no se desactiva, RN-138), tomar pedido, platos, ver, pedir cuenta, cancelar, descuento, concurrencia), Cocina (cola, pase, avanzar y entregar platos)
 Delivery (`/api/delivery`: registrar, panel, corregir, despachar, entregado o fallido) y Caja (`/api/caja/turnos`: abrir, mi turno, cerrar
 con cuadre, cierres; `/api/pedidos/{id}/division`, `/cuentas` y `/pagos`: el pedido pasa a `Pagado` al saldar sus cuentas; `/pagos/{pagoId}/anular`

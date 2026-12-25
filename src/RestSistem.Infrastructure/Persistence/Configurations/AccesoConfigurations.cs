@@ -7,6 +7,9 @@ namespace RestSistem.Infrastructure.Persistence.Configurations;
 
 internal sealed class RolConfiguration : IEntityTypeConfiguration<Rol>
 {
+    /// <summary>RN-148: xmin de PostgreSQL como versión del rol. Propiedad sombra: el dominio no la conoce.</summary>
+    internal const string VersionRol = "Version";
+
     public void Configure(EntityTypeBuilder<Rol> builder)
     {
         // RN-112: el código es solo de los roles base.
@@ -18,6 +21,8 @@ internal sealed class RolConfiguration : IEntityTypeConfiguration<Rol>
 
         builder.Property(r => r.Codigo).HasMaxLength(Rol.CodigoMaxLength);
         builder.HasIndex(r => r.Codigo).IsUnique().HasFilter("codigo IS NOT NULL").HasDatabaseName("ux_roles_codigo");
+
+        builder.Property<uint>(VersionRol).IsRowVersion();
     }
 }
 

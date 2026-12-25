@@ -93,6 +93,8 @@ nombre varchar(50) único · descripcion varchar(200) NULL · es_sistema boolean
 codigo varchar(50) NULL (v4.1, migración `AgregarCodigoRolBase`): identidad **estable** de un rol base (`administrador_local`,
 `mesero`, `cocinero`, `cajero`), porque los dueños pueden renombrarlos. Único parcial `ux_roles_codigo`; CHECK
 `ck_roles_codigo_sistema` (solo en roles `es_sistema`). La API no lo edita; `RolDto` lo muestra.
+`xmin` como versión (migración `ConcurrenciaRol`, sin cambios en la tabla): `RolDto.Version` vuelve en el `PUT`; cambiar solo
+`rol_permisos` también la mueve (RN-148).
 
 ### 🆕 `permisos` (catálogo fijo, sembrado desde el código)
 codigo varchar(60) único · modulo varchar(40) · descripcion varchar(200).

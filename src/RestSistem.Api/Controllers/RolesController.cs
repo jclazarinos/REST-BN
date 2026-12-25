@@ -33,6 +33,7 @@ public sealed class RolesController(IRolService roles) : ControllerBase
     [HttpPost]
     [ProducesResponseType<RolDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<RolDto>> Crear(GuardarRolRequest request, CancellationToken ct)
@@ -41,17 +42,24 @@ public sealed class RolesController(IRolService roles) : ControllerBase
         return CreatedAtRoute(nameof(ObtenerRol), new { id = creado.Id }, creado);
     }
 
-    /// <summary>Renombra el rol y reemplaza sus permisos. Llega al personal en su próximo refresh (≤ 15 min).</summary>
+    /// <summary>
+    /// Renombra el rol y reemplaza sus permisos. Llega al personal en su próximo refresh (≤ 15 min). 403 si el rol tiene o
+    /// tendría permisos que tú no tienes (RN-147); 409 si cambió desde que lo abriste (RN-148); 422 si le quitas la caja
+    /// con un turno abierto (RN-149).
+    /// </summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<RolDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<RolDto> Actualizar(Guid id, GuardarRolRequest request, CancellationToken ct) =>
+    public async Task<RolDto> Actualizar(Guid id, ActualizarRolRequest request, CancellationToken ct) =>
         await roles.ActualizarAsync(id, request, ct);
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
