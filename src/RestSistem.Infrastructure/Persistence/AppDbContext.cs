@@ -59,6 +59,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<PromocionLocal> PromocionLocales => Set<PromocionLocal>();
     public DbSet<Reserva> Reservas => Set<Reserva>();
 
+    // Inventario
+    public DbSet<Insumo> Insumos => Set<Insumo>();
+    public DbSet<InsumoLocal> InsumoLocales => Set<InsumoLocal>();
+    public DbSet<RecetaItem> RecetaItems => Set<RecetaItem>();
+    public DbSet<MovimientoInventario> MovimientosInventario => Set<MovimientoInventario>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Toma todas las clases IEntityTypeConfiguration<T> de Persistence/Configurations.
@@ -120,6 +126,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         TocarTurnosConPagosNuevos();
         TocarRolesConPermisosModificados();
         TocarPromocionesConSedesModificadas();
+        TocarProductosConRecetaModificada();
 
         // IAuditable (no Entidad): incluye las tablas puente con clave compuesta.
         foreach (var entry in ChangeTracker.Entries<IAuditable>())
@@ -145,7 +152,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             var que = ex.Entries.Any(e => e.Entity is Reserva) ? "esta reserva"
                 : ex.Entries.Any(e => e.Entity is Cliente) ? "este cliente"
                 : ex.Entries.Any(e => e.Entity is Rol or RolPermiso) ? "este rol"
-                : ex.Entries.Any(e => e.Entity is Producto) ? "este producto"
+                : ex.Entries.Any(e => e.Entity is Producto or RecetaItem) ? "este producto"
+                : ex.Entries.Any(e => e.Entity is Insumo) ? "este insumo"
                 : ex.Entries.Any(e => e.Entity is ProductoLocal) ? "el precio de este producto"
                 : ex.Entries.Any(e => e.Entity is Mesa) ? "esta mesa"
                 : ex.Entries.Any(e => e.Entity is Local) ? "este local"
@@ -229,6 +237,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             .Where(e => e.State == EntityState.Unchanged && promocionIds.Contains(e.Entity.Id)))
         {
             promocion.Property(p => p.ActualizadoEn).IsModified = true;
+        }
+    }
+
+    /// <summary>CU-72: lo mismo con la receta de un producto, que vive en receta_items.</summary>
+    private void TocarProductosConRecetaModificada()
+    {
+        var productoIds = ChangeTracker.Entries<RecetaItem>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(e => e.Entity.ProductoId).ToHashSet();
+        foreach (var producto in ChangeTracker.Entries<Producto>()
+            .Where(e => e.State == EntityState.Unchanged && productoIds.Contains(e.Entity.Id)))
+        {
+            producto.Property(p => p.ActualizadoEn).IsModified = true;
         }
     }
 

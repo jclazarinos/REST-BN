@@ -623,3 +623,33 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
+
+### Inventario: insumos con el stock de mi local. Filtros: buscar, soloActivos, soloBajoMinimo
+GET {{host}}/api/inventario/insumos?soloBajoMinimo=true
+Authorization: Bearer {{token}}
+
+### Crear insumo (Gramo, Mililitro o Unidad)
+POST {{host}}/api/inventario/insumos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nombre": "Carne de res", "unidad": "Gramo" }
+
+### Compra: sube el stock y promedia el costo
+@insumoId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/inventario/compras
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "motivo": "Mercado, boleta 001-123", "lineas": [{ "insumoId": "{{insumoId}}", "cantidad": 5000, "costoTotal": 160 }] }
+
+### Conteo: stockVisto es el que mostraba la pantalla (409 si ya cambió)
+POST {{host}}/api/inventario/conteos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "motivo": "Conteo del lunes", "lineas": [{ "insumoId": "{{insumoId}}", "contado": 4800, "stockVisto": 5000 }] }
+
+### Movimientos. Filtros: insumoId, tipo, desde, hasta
+GET {{host}}/api/inventario/movimientos?tipo=Ajuste
+Authorization: Bearer {{token}}

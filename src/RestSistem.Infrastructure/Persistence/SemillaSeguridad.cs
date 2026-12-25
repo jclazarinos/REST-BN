@@ -28,7 +28,7 @@ internal static class SemillaSeguridad
             P.CocinaVer, P.CocinaActualizar, P.DeliveryGestionar,
             P.CajaOperar, P.CajaVerCierres, P.PagosRegistrar, P.PagosAnular, P.CuentasDividir,
             P.ComprobantesEmitir, P.ComprobantesAnular, P.ReportesVer, P.ClientesGestionar,
-            P.PromocionesAplicar, P.ReservasGestionar,
+            P.PromocionesAplicar, P.ReservasGestionar, P.InventarioOperar,
         ]),
         ("mesero", "Mesero", "Atiende mesas y toma pedidos", [P.PedidosCrear, P.CuentasDividir, P.CocinaVer]),
         ("cocinero", "Cocinero", "Prepara los platos de la cola de cocina", [P.CocinaVer, P.CocinaActualizar, P.CartaDisponibilidad]),

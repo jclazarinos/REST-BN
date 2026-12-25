@@ -45,6 +45,10 @@ public static class Permisos
     public const string PromocionesAplicar = "promociones.aplicar";
     public const string ReservasGestionar = "reservas.gestionar";
 
+    // Inventario
+    public const string InsumosGestionar = "insumos.gestionar";
+    public const string InventarioOperar = "inventario.operar";
+
     public sealed record Definicion(string Codigo, string Modulo, string Descripcion);
 
     public static readonly IReadOnlyList<Definicion> Catalogo =
@@ -74,5 +78,7 @@ public static class Permisos
         new(PromocionesGestionar, "Promociones", "Crear y editar las promociones y elegir en qué sedes aplican"),
         new(PromocionesAplicar, "Promociones", "Aplicar o quitar una promoción vigente a un pedido de su local"),
         new(ReservasGestionar, "Reservas", "Registrar, confirmar, cancelar y atender las reservas de su local"),
+        new(InsumosGestionar, "Inventario", "Crear insumos y armar las recetas de los productos (todas las sedes)"),
+        new(InventarioOperar, "Inventario", "Ver el stock de su local y registrar compras, mermas y conteos"),
     ];
 }

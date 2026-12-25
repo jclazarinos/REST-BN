@@ -821,6 +821,99 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.Insumo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Unidad")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("unidad");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_insumos");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ix_insumos_nombre");
+
+                    b.ToTable("insumos", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.InsumoLocal", b =>
+                {
+                    b.Property<Guid>("InsumoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("insumo_id");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<decimal>("Costo")
+                        .HasPrecision(14, 6)
+                        .HasColumnType("numeric(14,6)")
+                        .HasColumnName("costo");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<decimal>("Stock")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
+                        .HasColumnName("stock");
+
+                    b.Property<decimal>("StockMinimo")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
+                        .HasColumnName("stock_minimo");
+
+                    b.HasKey("InsumoId", "LocalId")
+                        .HasName("pk_insumo_locales");
+
+                    b.HasIndex("LocalId")
+                        .HasDatabaseName("ix_insumo_locales_local_id");
+
+                    b.ToTable("insumo_locales", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_insumo_locales_costo", "costo >= 0");
+
+                            t.HasCheckConstraint("ck_insumo_locales_minimo", "stock_minimo >= 0");
+                        });
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Local", b =>
                 {
                     b.Property<Guid>("Id")
@@ -936,6 +1029,80 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.ToTable("mesas", null, t =>
                         {
                             t.HasCheckConstraint("ck_mesas_capacidad", "capacidad > 0");
+                        });
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.MovimientoInventario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<decimal>("Cantidad")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
+                        .HasColumnName("cantidad");
+
+                    b.Property<decimal>("CostoUnitario")
+                        .HasPrecision(14, 6)
+                        .HasColumnType("numeric(14,6)")
+                        .HasColumnName("costo_unitario");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("InsumoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("insumo_id");
+
+                    b.Property<Guid>("LocalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_id");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("motivo");
+
+                    b.Property<decimal>("StockResultante")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)")
+                        .HasColumnName("stock_resultante");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_movimientos_inventario");
+
+                    b.HasIndex("InsumoId")
+                        .HasDatabaseName("ix_movimientos_inventario_insumo_id");
+
+                    b.HasIndex("UsuarioId")
+                        .HasDatabaseName("ix_movimientos_inventario_usuario_id");
+
+                    b.HasIndex("LocalId", "CreadoEn")
+                        .HasDatabaseName("ix_movimientos_inventario_local_id_creado_en");
+
+                    b.HasIndex("LocalId", "InsumoId", "CreadoEn")
+                        .HasDatabaseName("ix_movimientos_inventario_local_id_insumo_id_creado_en");
+
+                    b.ToTable("movimientos_inventario", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_movimientos_inventario_cantidad", "cantidad <> 0");
                         });
                 });
 
@@ -1465,6 +1632,41 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_promocion_locales_local_id");
 
                     b.ToTable("promocion_locales", (string)null);
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.RecetaItem", b =>
+                {
+                    b.Property<Guid>("ProductoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("producto_id");
+
+                    b.Property<Guid>("InsumoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("insumo_id");
+
+                    b.Property<DateTime?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<decimal>("Cantidad")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("cantidad");
+
+                    b.Property<DateTime>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.HasKey("ProductoId", "InsumoId")
+                        .HasName("pk_receta_items");
+
+                    b.HasIndex("InsumoId")
+                        .HasDatabaseName("ix_receta_items_insumo_id");
+
+                    b.ToTable("receta_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_receta_items_cantidad", "cantidad > 0");
+                        });
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -2031,6 +2233,27 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Pedido");
                 });
 
+            modelBuilder.Entity("RestSistem.Domain.Entities.InsumoLocal", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Insumo", "Insumo")
+                        .WithMany("Locales")
+                        .HasForeignKey("InsumoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_insumo_locales_insumos_insumo_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Local", "Local")
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_insumo_locales_locales_local_id");
+
+                    b.Navigation("Insumo");
+
+                    b.Navigation("Local");
+                });
+
             modelBuilder.Entity("RestSistem.Domain.Entities.Mesa", b =>
                 {
                     b.HasOne("RestSistem.Domain.Entities.Local", "Local")
@@ -2041,6 +2264,34 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_mesas_locales_local_id");
 
                     b.Navigation("Local");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.MovimientoInventario", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Insumo", "Insumo")
+                        .WithMany()
+                        .HasForeignKey("InsumoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_movimientos_inventario_insumos_insumo_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Local", null)
+                        .WithMany()
+                        .HasForeignKey("LocalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_movimientos_inventario_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_movimientos_inventario_usuarios_usuario_id");
+
+                    b.Navigation("Insumo");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Pago", b =>
@@ -2182,6 +2433,27 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_promocion_locales_promociones_promocion_id");
 
                     b.Navigation("Local");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.RecetaItem", b =>
+                {
+                    b.HasOne("RestSistem.Domain.Entities.Insumo", "Insumo")
+                        .WithMany()
+                        .HasForeignKey("InsumoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receta_items_insumos_insumo_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.Producto", "Producto")
+                        .WithMany()
+                        .HasForeignKey("ProductoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_receta_items_productos_producto_id");
+
+                    b.Navigation("Insumo");
+
+                    b.Navigation("Producto");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.RefreshToken", b =>
@@ -2333,6 +2605,11 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                     b.Navigation("Items");
 
                     b.Navigation("Pagos");
+                });
+
+            modelBuilder.Entity("RestSistem.Domain.Entities.Insumo", b =>
+                {
+                    b.Navigation("Locales");
                 });
 
             modelBuilder.Entity("RestSistem.Domain.Entities.Pedido", b =>
