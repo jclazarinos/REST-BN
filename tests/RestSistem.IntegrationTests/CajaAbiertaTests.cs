@@ -218,6 +218,27 @@ public sealed class CajaAbiertaTests(ApiFactory api)
 
     // ---------- RN-154 ----------
 
+    /// <summary>Un pedido anterior a RN-154 pudo quedar abierto sin ninguna caja: se sigue atendiendo, solo no se abren nuevos.</summary>
+    [Fact]
+    public async Task Con_la_caja_cerrada_los_pedidos_abiertos_siguen()
+    {
+        var e = await PrepararAsync();
+        var turno = await AbrirCajaAsync(e.Cajero);
+        var pedido = await PedidoAsync(ParaLlevarAsync(e.Mesero, e.Lomo));
+        await api.ConDbAsync(db => db.TurnosCaja.Where(t => t.Id == turno.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.CerradoEn, DateTime.UtcNow)
+            .SetProperty(t => t.MontoEsperado, 0m).SetProperty(t => t.MontoDeclarado, 0m).SetProperty(t => t.Diferencia, 0m)));
+
+        var agregar = await e.Mesero.PostAsJsonAsync($"/api/pedidos/{pedido.Id}/detalles",
+            new { detalles = new[] { new { productoId = e.Lomo, cantidad = 1 } } });
+        var cuenta = await e.Mesero.PostAsync($"/api/pedidos/{pedido.Id}/pedir-cuenta", null);
+        var nuevo = await ParaLlevarAsync(e.Mesero, e.Lomo);
+
+        Assert.True(agregar.IsSuccessStatusCode, await agregar.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, cuenta.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, nuevo.StatusCode);
+    }
+
     [Fact]
     public async Task La_ultima_caja_con_pedidos_sin_cobrar_no_se_cierra_422()
     {
