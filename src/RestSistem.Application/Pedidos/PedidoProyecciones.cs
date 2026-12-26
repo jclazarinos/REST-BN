@@ -35,7 +35,8 @@ internal static class PedidoProyecciones
             p.Detalles
                 .OrderBy(d => d.CreadoEn).ThenBy(d => d.Id)
                 .Select(d => new PedidoDetalleDto(d.Id, d.ProductoId, d.Producto.Nombre, d.Cantidad, d.PrecioUnitario,
-                    d.Cantidad * d.PrecioUnitario, d.Nota, d.EstadoCocina, d.MotivoCancelacion))
+                    d.Cantidad * d.PrecioUnitario, d.Nota, d.EstadoCocina, d.MotivoCancelacion,
+                    d.Producto.RequiereCocina, d.CreadoEn))
                 .ToList(),
             p.Entrega == null
                 ? null

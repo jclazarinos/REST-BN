@@ -119,6 +119,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     /// <summary>RN-118: la unidad de trabajo es este mismo guardado (toca las raíces, compara xmin y traduce a 409).</summary>
     Task IUnidadDeTrabajo.GuardarAsync(CancellationToken ct) => SaveChangesAsync(ct);
 
+    async Task IUnidadDeTrabajo.EnTransaccionAsync(Func<Task> accion, CancellationToken ct)
+    {
+        await using var transaccion = await Database.BeginTransactionAsync(ct);
+        await accion();
+        await transaccion.CommitAsync(ct);
+    }
+
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var ahora = reloj.GetUtcNow().UtcDateTime;

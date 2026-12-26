@@ -953,6 +953,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("nombre");
 
+                    b.Property<bool>("PantallaCocina")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("pantalla_cocina");
+
                     b.Property<bool>("ReservasHabilitadas")
                         .HasColumnType("boolean")
                         .HasColumnName("reservas_habilitadas");
@@ -1070,6 +1076,10 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("motivo");
 
+                    b.Property<Guid?>("PedidoDetalleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pedido_detalle_id");
+
                     b.Property<decimal>("StockResultante")
                         .HasPrecision(14, 3)
                         .HasColumnType("numeric(14,3)")
@@ -1090,6 +1100,9 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("InsumoId")
                         .HasDatabaseName("ix_movimientos_inventario_insumo_id");
+
+                    b.HasIndex("PedidoDetalleId")
+                        .HasDatabaseName("ix_movimientos_inventario_pedido_detalle_id");
 
                     b.HasIndex("UsuarioId")
                         .HasDatabaseName("ix_movimientos_inventario_usuario_id");
@@ -2288,6 +2301,12 @@ namespace RestSistem.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_movimientos_inventario_locales_local_id");
+
+                    b.HasOne("RestSistem.Domain.Entities.PedidoDetalle", null)
+                        .WithMany()
+                        .HasForeignKey("PedidoDetalleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_movimientos_inventario_pedido_detalles_pedido_detalle_id");
 
                     b.HasOne("RestSistem.Domain.Entities.Usuario", "Usuario")
                         .WithMany()

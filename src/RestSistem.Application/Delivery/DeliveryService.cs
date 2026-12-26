@@ -1,3 +1,5 @@
+using Mediator;
+
 using Microsoft.EntityFrameworkCore;
 
 using RestSistem.Application.Caja;
@@ -6,6 +8,7 @@ using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Models;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Pedidos;
+using RestSistem.Application.Pedidos.Eventos;
 using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Delivery;
@@ -33,6 +36,7 @@ internal sealed class DeliveryService(
     ICandadoCaja candado,
     CajaAbierta caja,
     PlatosDelPedido platos,
+    IPublisher eventos,
     TimeProvider reloj) : IDeliveryService
 {
     /// <summary>CU-44: el panel de delivery, del más reciente al más antiguo. Filtra, cuenta y pagina en la BD.</summary>
@@ -102,10 +106,11 @@ internal sealed class DeliveryService(
             var numero = await numerador.SiguienteAsync(localId, hoy, ct);
             var pedido = Pedido.AbrirDelivery(localId, hoy, numero, actual.Id, request.Observaciones, datos,
                 request.Proveedor, request.CostoEnvio, turnoId);
-            platos.Agregar(pedido, request.Detalles, ofertas);
+            var enviados = await platos.AgregarAsync(pedido, request.Detalles, ofertas, ct);
 
             db.Pedidos.Add(pedido); // la entrega se inserta con él: es parte del agregado
             await db.SaveChangesAsync(ct);
+            await eventos.Publish(PlatosEnviados.De(pedido, enviados, actual.Id), ct); // RN-160: misma transacción
             return pedido.Id;
         }, ct);
         return await ObtenerAsync(pedidoId, ct);

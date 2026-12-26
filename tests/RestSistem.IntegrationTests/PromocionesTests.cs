@@ -419,7 +419,7 @@ public sealed class PromocionesTests(ApiFactory api)
 
         var gaseosa = conGaseosa.Detalles.Single(d => d.ProductoId == e.Gaseosa);
         var sinGaseosa = await LeerPedidoAsync(await e.Admin.PostAsJsonAsync(
-            $"/api/pedidos/{pedido.Id}/detalles/{gaseosa.Id}/cancelar", new { motivo = "Ya no quiere" }, Json.Opciones));
+            $"/api/pedidos/{pedido.Id}/detalles/{gaseosa.Id}/cancelar", new { motivo = "Ya no quiere", preparado = false }, Json.Opciones));
         Assert.Equal(6m, sinGaseosa.Descuento);
     }
 

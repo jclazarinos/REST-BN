@@ -98,7 +98,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Task<Guid> LocalPrincipalIdAsync() =>
         ConDbAsync(db => db.Locales.Where(l => l.Nombre == "Local principal").Select(l => l.Id).SingleAsync());
 
-    public Task<Guid> CrearLocalAsync(bool deliveryHabilitado = false, bool reservasHabilitadas = false) => ConDbAsync(async db =>
+    /// <summary>
+    /// pantallaCocina va encendida, al revés que en la aplicación (RN-162): casi todos los tests siguen a un plato por la
+    /// cola de cocina. Los del local sin pantalla están en EnvioACocinaTests.
+    /// </summary>
+    public Task<Guid> CrearLocalAsync(
+        bool deliveryHabilitado = false, bool reservasHabilitadas = false, bool pantallaCocina = true) => ConDbAsync(async db =>
     {
         var local = new Local
         {
@@ -106,6 +111,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             Direccion = "Av. Pruebas 123",
             DeliveryHabilitado = deliveryHabilitado,
             ReservasHabilitadas = reservasHabilitadas,
+            PantallaCocina = pantallaCocina,
         };
         db.Locales.Add(local);
         await db.SaveChangesAsync();

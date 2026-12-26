@@ -69,7 +69,8 @@ Content-Type: application/json
   "nombre": "Sede Miraflores",
   "direccion": "Av. Larco 123, Miraflores",
   "codigoSunat": "0002",
-  "deliveryHabilitado": true
+  "deliveryHabilitado": true,
+  "pantallaCocina": false
 }
 
 ### Catálogo de permisos (roles.gestionar)
@@ -255,13 +256,14 @@ Content-Type: application/json
 POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pedir-cuenta
 Authorization: Bearer {{token}}
 
-### Quitar un plato. Pendiente: sin motivo ({} o sin cuerpo). En cocina o listo: pedidos.cancelar y motivo
+### Anular un plato enviado (pedidos.anular_plato). preparado: true = merma; false = vuelve al stock
 POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/cancelar
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "motivo": "El cliente cambió de opinión"
+  "motivo": "El cliente cambió de opinión",
+  "preparado": false
 }
 
 ### Descuento en soles (pedidos.aplicar_descuento). 0 lo quita; mayor que el subtotal → 422

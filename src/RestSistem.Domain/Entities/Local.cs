@@ -26,5 +26,11 @@ public class Local : Entidad
     /// <summary>Funcionalidad encendida o apagada para esta sede (fase 2).</summary>
     public bool ReservasHabilitadas { get; set; }
 
+    /// <summary>
+    /// RN-162: hay alguien en cocina que marca los platos en una pantalla. Apagada (lo normal), la comanda solo se imprime y
+    /// los platos nacen Listo, para que el mozo entregue sin esperar una marca que nadie pondrá.
+    /// </summary>
+    public bool PantallaCocina { get; set; }
+
     public bool Activo { get; set; } = true;
 }

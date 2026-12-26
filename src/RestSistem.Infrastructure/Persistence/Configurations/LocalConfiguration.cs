@@ -21,6 +21,8 @@ internal sealed class LocalConfiguration : IEntityTypeConfiguration<Local>
         builder.Property(l => l.Telefono).HasMaxLength(Local.TelefonoMaxLength);
         builder.Property(l => l.CodigoSunat).HasMaxLength(Local.CodigoSunatMaxLength);
 
+        builder.Property(l => l.PantallaCocina).HasDefaultValue(false); // RN-162: apagada también en los locales que ya existen
+
         builder.Property<uint>(VersionLocal).IsRowVersion();
     }
 }

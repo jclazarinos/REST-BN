@@ -16,7 +16,7 @@ public class MovimientoInventario : Entidad
     }
 
     internal MovimientoInventario(Guid localId, Guid insumoId, TipoMovimiento tipo, decimal cantidad, decimal stockResultante,
-        decimal costoUnitario, string motivo, Guid usuarioId)
+        decimal costoUnitario, string motivo, Guid usuarioId, Guid? pedidoDetalleId)
     {
         LocalId = localId;
         InsumoId = insumoId;
@@ -26,6 +26,7 @@ public class MovimientoInventario : Entidad
         CostoUnitario = costoUnitario;
         Motivo = motivo;
         UsuarioId = usuarioId;
+        PedidoDetalleId = pedidoDetalleId;
     }
 
     public Guid LocalId { get; private set; }
@@ -47,4 +48,10 @@ public class MovimientoInventario : Entidad
 
     public Guid UsuarioId { get; private set; }
     public Usuario Usuario { get; private set; } = null!;
+
+    /// <summary>
+    /// El plato que lo causó (RN-160 y RN-161). Al anularlo se deshace lo que ese plato gastó de verdad, aunque su receta
+    /// haya cambiado después. Null en compras, conteos y mermas sueltas.
+    /// </summary>
+    public Guid? PedidoDetalleId { get; private set; }
 }

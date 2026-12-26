@@ -15,6 +15,23 @@ public sealed class InsumoLocalTests
         return e;
     }
 
+    /// <summary>RN-161: al costo con que se vendió y sin el tope de Mermar, aunque el stock esté en negativo.</summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, -200)]
+    public void Anular_una_venta_la_deshace_o_la_pasa_a_merma(bool preparado, int stockFinal)
+    {
+        var e = new InsumoLocal(Guid.NewGuid(), Guid.NewGuid());
+        var plato = Guid.NewGuid();
+        e.Vender(200, "Pedido #1", Usuario, plato);
+
+        var movimientos = e.AnularVenta(200, 0.03m, preparado, "Pedido #1 anulado", Usuario, plato);
+
+        Assert.Equal(stockFinal, e.Stock);
+        Assert.Equal(preparado ? [TipoMovimiento.Anulacion, TipoMovimiento.Merma] : [TipoMovimiento.Anulacion], movimientos.Select(m => m.Tipo));
+        Assert.All(movimientos, m => Assert.Equal((plato, 0.03m), (m.PedidoDetalleId!.Value, m.CostoUnitario)));
+    }
+
     [Fact]
     public void Comprar_sube_el_stock_y_deja_su_movimiento()
     {

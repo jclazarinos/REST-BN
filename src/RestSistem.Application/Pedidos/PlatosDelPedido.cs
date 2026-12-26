@@ -52,14 +52,27 @@ internal sealed class PlatosDelPedido(IAppDbContext db, TimeProvider reloj)
         return ofertas;
     }
 
-    /// <summary>RN-28: el precio se copia de la sede en este momento; RN-66: la entidad decide si nace Listo.</summary>
-    internal void Agregar(Pedido pedido, IEnumerable<DetallePedidoRequest> lineas, Dictionary<Guid, Oferta> ofertas)
+    /// <summary>
+    /// RN-28: el precio se copia de la sede en este momento; RN-66: la entidad decide si nace Listo; RN-162: sin pantalla de
+    /// cocina, todos nacen Listo. Llámalo dentro de ICandadoCaja.CompartidoAsync: si no, un plato podría entrar a la cola
+    /// justo cuando el local apaga su pantalla, y nadie lo sacaría de ahí. Devuelve los platos nuevos, para avisar que se
+    /// enviaron (RN-160).
+    /// </summary>
+    internal async Task<IReadOnlyList<PedidoDetalle>> AgregarAsync(
+        Pedido pedido, IEnumerable<DetallePedidoRequest> lineas, Dictionary<Guid, Oferta> ofertas, CancellationToken ct)
     {
+        var hayPantalla = await db.Locales.AsNoTracking()
+            .Where(l => l.Id == pedido.LocalId).Select(l => l.PantallaCocina).SingleAsync(ct);
         var ahora = reloj.GetUtcNow().UtcDateTime;
+
+        List<PedidoDetalle> nuevos = [];
         foreach (var linea in lineas)
         {
             var oferta = ofertas[linea.ProductoId!.Value];
-            pedido.AgregarDetalle(oferta.ProductoId, linea.Cantidad, oferta.Precio, linea.Nota, oferta.RequiereCocina, ahora);
+            nuevos.Add(pedido.AgregarDetalle(oferta.ProductoId, linea.Cantidad, oferta.Precio, linea.Nota,
+                requiereCocina: hayPantalla && oferta.RequiereCocina, ahora));
         }
+
+        return nuevos;
     }
 }

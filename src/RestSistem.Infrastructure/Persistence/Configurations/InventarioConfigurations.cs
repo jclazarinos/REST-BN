@@ -63,6 +63,8 @@ internal sealed class MovimientoInventarioConfiguration : IEntityTypeConfigurati
 
         builder.HasOne<Local>().WithMany().HasForeignKey(m => m.LocalId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(m => m.Insumo).WithMany().HasForeignKey(m => m.InsumoId).OnDelete(DeleteBehavior.Restrict);
+        // Sin navegación: el inventario guarda qué plato lo causó, pero no conoce el pedido. EF le crea su índice.
+        builder.HasOne<PedidoDetalle>().WithMany().HasForeignKey(m => m.PedidoDetalleId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(m => m.Usuario).WithMany().HasForeignKey(m => m.UsuarioId).OnDelete(DeleteBehavior.Restrict);
 
         // Los movimientos de la sede, y los de un insumo suyo, por fecha (CU-76).

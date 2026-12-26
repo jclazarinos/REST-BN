@@ -66,10 +66,25 @@ public class InsumoLocal : IAuditable
     }
 
     /// <summary>RN-156: lo que gastó una venta. Nunca se niega (RN-157).</summary>
-    public MovimientoInventario Vender(decimal cantidad, string motivo, Guid usuarioId)
+    public MovimientoInventario Vender(decimal cantidad, string motivo, Guid usuarioId, Guid? pedidoDetalleId = null)
     {
         ExigirPositiva(cantidad);
-        return Mover(TipoMovimiento.Venta, -cantidad, Costo, motivo, usuarioId);
+        return Mover(TipoMovimiento.Venta, -cantidad, Costo, motivo, usuarioId, pedidoDetalleId);
+    }
+
+    /// <summary>
+    /// RN-161: deshace lo que gastó un plato anulado, al costo con que se vendió. Si ya estaba preparado, lo mismo sale
+    /// como merma: el stock queda igual, pero deja de contar como venta. No aplica el tope de <see cref="Mermar"/>: esa
+    /// comida ya salió del almacén, aunque el stock esté en negativo.
+    /// </summary>
+    public IReadOnlyList<MovimientoInventario> AnularVenta(
+        decimal cantidad, decimal costoUnitario, bool preparado, string motivo, Guid usuarioId, Guid pedidoDetalleId)
+    {
+        ExigirPositiva(cantidad);
+        var anulacion = Mover(TipoMovimiento.Anulacion, cantidad, costoUnitario, motivo, usuarioId, pedidoDetalleId);
+        return preparado
+            ? [anulacion, Mover(TipoMovimiento.Merma, -cantidad, costoUnitario, motivo, usuarioId, pedidoDetalleId)]
+            : [anulacion];
     }
 
     /// <summary>CU-74: se perdió algo que estaba en el almacén, así que no puede ser más de lo que hay.</summary>
@@ -96,7 +111,8 @@ public class InsumoLocal : IAuditable
         return contado == Stock ? null : Mover(TipoMovimiento.Ajuste, contado - Stock, Costo, motivo, usuarioId);
     }
 
-    private MovimientoInventario Mover(TipoMovimiento tipo, decimal cantidad, decimal costoUnitario, string motivo, Guid usuarioId)
+    private MovimientoInventario Mover(TipoMovimiento tipo, decimal cantidad, decimal costoUnitario, string motivo, Guid usuarioId,
+        Guid? pedidoDetalleId = null)
     {
         if (string.IsNullOrWhiteSpace(motivo))
         {
@@ -104,7 +120,7 @@ public class InsumoLocal : IAuditable
         }
 
         Stock += cantidad;
-        return new MovimientoInventario(LocalId, InsumoId, tipo, cantidad, Stock, costoUnitario, motivo.Trim(), usuarioId);
+        return new MovimientoInventario(LocalId, InsumoId, tipo, cantidad, Stock, costoUnitario, motivo.Trim(), usuarioId, pedidoDetalleId);
     }
 
     private static void ExigirPositiva(decimal cantidad)

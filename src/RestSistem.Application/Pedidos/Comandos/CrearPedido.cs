@@ -5,6 +5,7 @@ using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Tiempo;
 using RestSistem.Application.Pedidos.Consultas;
+using RestSistem.Application.Pedidos.Eventos;
 using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Pedidos.Comandos;
@@ -25,6 +26,7 @@ internal sealed class CrearPedidoHandler(
     ICandadoCaja candado,
     CajaAbierta caja,
     PlatosDelPedido platos,
+    IPublisher eventos,
     TimeProvider reloj) : ICommandHandler<CrearPedidoCommand, PedidoDto>
 {
     public async ValueTask<PedidoDto> Handle(CrearPedidoCommand command, CancellationToken ct)
@@ -55,10 +57,11 @@ internal sealed class CrearPedidoHandler(
             // El número se pide al final, cuando todo lo validable ya se validó: así casi nunca se desperdicia uno.
             var numero = await numerador.SiguienteAsync(localId, hoy, ct);
             var pedido = Pedido.Abrir(localId, hoy, numero, tipo, datos.MesaId, actual.Id, datos.Observaciones, turnoId);
-            platos.Agregar(pedido, datos.Detalles, ofertas);
+            var enviados = await platos.AgregarAsync(pedido, datos.Detalles, ofertas, ct);
 
             pedidos.Agregar(pedido); // RN-117
             await unidad.GuardarAsync(ct); // RN-118. Si otro mesero ganó la mesa en este instante: 409 (lo traduce AppDbContext)
+            await eventos.Publish(PlatosEnviados.De(pedido, enviados, actual.Id), ct); // RN-160: misma transacción
             return pedido.Id;
         }, ct);
         return await PedidoLectura.ObtenerAsync(lectura, actual, pedidoId, ct);

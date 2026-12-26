@@ -9,4 +9,10 @@ namespace RestSistem.Application.Common.Interfaces;
 public interface IUnidadDeTrabajo
 {
     Task GuardarAsync(CancellationToken ct);
+
+    /// <summary>
+    /// RN-161: varios guardados que valen todos o ninguno (el pedido y el inventario que lo escucha). Si la acción lanza, se
+    /// deshace todo. Nunca llames a un servicio externo dentro.
+    /// </summary>
+    Task EnTransaccionAsync(Func<Task> accion, CancellationToken ct);
 }

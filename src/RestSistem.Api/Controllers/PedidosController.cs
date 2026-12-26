@@ -114,8 +114,8 @@ public sealed class PedidosController(IMediator mediator) : ControllerBase
         await mediator.Send(new CambiarMesaCommand(id, request), ct);
 
     /// <summary>
-    /// CU-21: Abierto o PorCobrar → Cancelado, con motivo obligatorio (400). Cancela los platos no entregados
-    /// y libera la mesa. Si ya está Pagado o Cancelado: 422.
+    /// CU-21: Abierto o PorCobrar → Cancelado, con motivo obligatorio (400). Cancela los platos no entregados,
+    /// libera la mesa y pasa a merma los insumos de todos sus platos (RN-161). Si ya está Pagado o Cancelado: 422.
     /// </summary>
     [HttpPost("{id:guid}/cancelar")]
     [Authorize(Policy = Permisos.PedidosCancelar)]
@@ -129,23 +129,19 @@ public sealed class PedidosController(IMediator mediator) : ControllerBase
         await mediator.Send(new CancelarPedidoCommand(id, request), ct);
 
     /// <summary>
-    /// CU-42: quita un plato. Pendiente: basta pedidos.crear y no pide motivo. EnPreparacion o Listo: exige
-    /// pedidos.cancelar (403) y motivo (422). Entregado o ya cancelado: 422. El cuerpo puede ir vacío.
-    /// El permiso depende del estado del plato, por eso lo decide el servicio y no una policy.
+    /// CU-42 y RN-161: anula un plato enviado, con motivo y diciendo si ya se preparó. Preparado: sus insumos pasan a merma;
+    /// si no, vuelven al stock. Entregado o ya cancelado: 422.
     /// </summary>
     [HttpPost("{id:guid}/detalles/{detalleId:guid}/cancelar")]
+    [Authorize(Policy = Permisos.PedidosAnularPlato)]
     [ProducesResponseType<PedidoDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)] // RN-73: otro lo modificó a la vez
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<PedidoDto> CancelarDetalle(
-        Guid id,
-        Guid detalleId,
-        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelarDetalleRequest? request,
-        CancellationToken ct) =>
-        await mediator.Send(new CancelarDetalleCommand(id, detalleId, request ?? new CancelarDetalleRequest()), ct);
+    public async Task<PedidoDto> CancelarDetalle(Guid id, Guid detalleId, CancelarDetalleRequest request, CancellationToken ct) =>
+        await mediator.Send(new CancelarDetalleCommand(id, detalleId, request), ct);
 
     /// <summary>CU-43: el mesero entrega un plato Listo (lo ve en el pase, GET /api/cocina/platos?estado=Listo). Si no está Listo: 422.</summary>
     [HttpPost("{id:guid}/detalles/{detalleId:guid}/entregar")]

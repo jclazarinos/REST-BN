@@ -17,4 +17,7 @@ public enum TipoMovimiento
     Venta,
     Merma,
     Ajuste,
+
+    /// <summary>RN-161: deshace la venta de un plato anulado. Si ya estaba preparado, va seguida de su Merma.</summary>
+    Anulacion,
 }

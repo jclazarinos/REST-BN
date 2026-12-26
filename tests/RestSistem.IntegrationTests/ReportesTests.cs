@@ -82,7 +82,7 @@ public sealed class ReportesTests(ApiFactory api)
         {
             new { productoId = e.Lomo, cantidad = 1 }, new { productoId = e.Gaseosa, cantidad = 2 }, new { productoId = e.Gaseosa, cantidad = 1 },
         } });
-        await Ok(e.Admin.PostAsJsonAsync($"/api/pedidos/{p1.Id}/detalles/{p1.Detalles.Single(d => d.ProductoId == e.Gaseosa && d.Cantidad == 1).Id}/cancelar", new { motivo = "Se equivocó" }));
+        await Ok(e.Admin.PostAsJsonAsync($"/api/pedidos/{p1.Id}/detalles/{p1.Detalles.Single(d => d.ProductoId == e.Gaseosa && d.Cantidad == 1).Id}/cancelar", new { motivo = "Se equivocó", preparado = false }));
         await Ok(e.Mesero1.PostAsync($"/api/pedidos/{p1.Id}/pedir-cuenta", null));
         await Ok(e.Cajero.PostAsJsonAsync($"/api/pedidos/{p1.Id}/pagos", new { metodo = "Efectivo", monto = 70m }, Json.Opciones));
 

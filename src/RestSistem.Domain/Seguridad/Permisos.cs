@@ -22,6 +22,7 @@ public static class Permisos
     public const string PedidosCrear = "pedidos.crear";
     public const string PedidosVerTodos = "pedidos.ver_todos";
     public const string PedidosCancelar = "pedidos.cancelar";
+    public const string PedidosAnularPlato = "pedidos.anular_plato";
     public const string PedidosAplicarDescuento = "pedidos.aplicar_descuento";
     public const string CocinaVer = "cocina.ver";
     public const string CocinaActualizar = "cocina.actualizar";
@@ -61,7 +62,8 @@ public static class Permisos
         new(MesasGestionar, "Salón", "Crear y editar las mesas del local"),
         new(PedidosCrear, "Pedidos", "Tomar pedidos y agregar platos"),
         new(PedidosVerTodos, "Pedidos", "Ver los pedidos de todo el local, no solo los propios"),
-        new(PedidosCancelar, "Pedidos", "Cancelar pedidos o platos ya enviados"),
+        new(PedidosCancelar, "Pedidos", "Cancelar un pedido completo"),
+        new(PedidosAnularPlato, "Pedidos", "Anular un plato ya enviado, indicando si se preparó"),
         new(PedidosAplicarDescuento, "Pedidos", "Aplicar descuentos a un pedido"),
         new(CocinaVer, "Cocina", "Ver la cola de cocina"),
         new(CocinaActualizar, "Cocina", "Cambiar el estado de los platos en preparación"),
