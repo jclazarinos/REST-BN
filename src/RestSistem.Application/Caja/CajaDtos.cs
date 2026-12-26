@@ -31,6 +31,18 @@ public sealed record TurnoResumenDto(
 /// <summary>Un cajero con turnos en el local: las opciones del filtro de los cierres (CU-31).</summary>
 public sealed record CajeroDto(Guid Id, string Nombre);
 
+/// <summary>CU-68: solo sí o no. Lo ve cualquier sesión del local, así que no dice de quién es la caja ni cuánto tiene.</summary>
+public sealed record EstadoCajaDto(bool Abierta);
+
+/// <summary>
+/// RN-153: lo que se atendió con este turno abierto, aparte de lo que cobró. Pedidos cuenta también los Cancelados, que no
+/// suman en Total. Total = CobradoAqui + CobradoEnOtras + Pendiente. CobradoDeOtros es lo que este turno cobró de pedidos
+/// nacidos en otra caja (o sin caja registrada): CobradoAqui + CobradoDeOtros = TotalCobrado. No cambia el cuadre (RN-44).
+/// </summary>
+public sealed record AtendidoDto(
+    int Pedidos, int Cancelados, decimal Total, decimal CobradoAqui, decimal CobradoEnOtras, decimal Pendiente,
+    decimal CobradoDeOtros);
+
 /// <summary>El turno con lo cobrado por método (CU-46, CU-31 detalle).</summary>
 public sealed record TurnoDto(
     Guid Id,
@@ -47,13 +59,14 @@ public sealed record TurnoDto(
     string? Observaciones,
     IReadOnlyList<TotalPorMetodoDto> TotalesPorMetodo,
     IReadOnlyList<AjusteDto> Ajustes,
-    IReadOnlyList<AjusteDto> AjustesPosteriores)
+    IReadOnlyList<AjusteDto> AjustesPosteriores,
+    AtendidoDto Atendido)
 {
     public static TurnoDto Desde(
         TurnoResumenDto t, IReadOnlyList<TotalPorMetodoDto> totales,
-        IReadOnlyList<AjusteDto> ajustes, IReadOnlyList<AjusteDto> ajustesPosteriores) =>
+        IReadOnlyList<AjusteDto> ajustes, IReadOnlyList<AjusteDto> ajustesPosteriores, AtendidoDto atendido) =>
         new(t.Id, t.CajeroId, t.Cajero, t.MontoInicial, t.AbiertoEn, t.CerradoEn, t.Abierto, t.TotalCobrado,
-            t.EfectivoEsperado, t.MontoDeclarado, t.Diferencia, t.Observaciones, totales, ajustes, ajustesPosteriores);
+            t.EfectivoEsperado, t.MontoDeclarado, t.Diferencia, t.Observaciones, totales, ajustes, ajustesPosteriores, atendido);
 }
 
 /// <summary>

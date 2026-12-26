@@ -14,7 +14,7 @@ public sealed class EntregaTests
     /// <summary>Un delivery con un plato ya Listo: listo para despachar.</summary>
     private static Pedido DeliveryListo(string? proveedor = null, decimal? costo = null)
     {
-        var p = Pedido.AbrirDelivery(Guid.NewGuid(), Hoy, 1, Guid.NewGuid(), null, Datos, proveedor, costo);
+        var p = Pedido.AbrirDelivery(Guid.NewGuid(), Hoy, 1, Guid.NewGuid(), null, Datos, proveedor, costo, Guid.NewGuid());
         p.AgregarDetalle(Guid.NewGuid(), 1, 25m, null, requiereCocina: false, Ahora);
         return p;
     }
@@ -117,7 +117,7 @@ public sealed class EntregaTests
     public void Datos_de_contacto_vacios_fallan()
     {
         Assert.Throws<ReglaDominioException>(() =>
-            Pedido.AbrirDelivery(Guid.NewGuid(), Hoy, 1, Guid.NewGuid(), null, Datos with { Direccion = " " }, null, null));
+            Pedido.AbrirDelivery(Guid.NewGuid(), Hoy, 1, Guid.NewGuid(), null, Datos with { Direccion = " " }, null, null, Guid.NewGuid()));
     }
 
     [Fact]

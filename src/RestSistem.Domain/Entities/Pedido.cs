@@ -25,15 +25,17 @@ public class Pedido : Entidad
     /// <summary>
     /// Abre un pedido de salón o para llevar. El número (RN-70) lo da el contador del local y día antes de llamar aquí.
     /// RN-27: Salon exige mesa; los demás tipos no llevan. Delivery tiene su propia fábrica (RN-36).
+    /// turnoAperturaId es la caja abierta de referencia (RN-153): sin ella no se abre un pedido (RN-152).
     /// </summary>
-    public static Pedido Abrir(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId, string? observaciones)
+    public static Pedido Abrir(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId,
+        string? observaciones, Guid turnoAperturaId)
     {
         if (tipo == TipoPedido.Delivery)
         {
             throw new ReglaDominioException("Un pedido de delivery se abre con su entrega (AbrirDelivery).");
         }
 
-        return Nuevo(localId, fecha, numero, tipo, mesaId, meseroId, observaciones);
+        return Nuevo(localId, fecha, numero, tipo, mesaId, meseroId, observaciones, turnoAperturaId);
     }
 
     /// <summary>
@@ -41,15 +43,21 @@ public class Pedido : Entidad
     /// Así no existe un delivery sin dirección ni una entrega huérfana.
     /// </summary>
     public static Pedido AbrirDelivery(Guid localId, DateOnly fecha, int numero, Guid meseroId, string? observaciones,
-        DatosEntrega datos, string? proveedor, decimal? costoEnvio)
+        DatosEntrega datos, string? proveedor, decimal? costoEnvio, Guid turnoAperturaId)
     {
-        var pedido = Nuevo(localId, fecha, numero, TipoPedido.Delivery, null, meseroId, observaciones);
+        var pedido = Nuevo(localId, fecha, numero, TipoPedido.Delivery, null, meseroId, observaciones, turnoAperturaId);
         pedido.Entrega = new Entrega(datos, proveedor, costoEnvio);
         return pedido;
     }
 
-    private static Pedido Nuevo(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId, string? observaciones)
+    private static Pedido Nuevo(Guid localId, DateOnly fecha, int numero, TipoPedido tipo, Guid? mesaId, Guid meseroId,
+        string? observaciones, Guid turnoAperturaId)
     {
+        if (turnoAperturaId == Guid.Empty)
+        {
+            throw new ReglaDominioException("Un pedido se abre con una caja abierta en el local.");
+        }
+
         if (tipo == TipoPedido.Salon && mesaId is null)
         {
             throw new ReglaDominioException("Un pedido de salón necesita una mesa.");
@@ -69,6 +77,7 @@ public class Pedido : Entidad
             MesaId = mesaId,
             MeseroId = meseroId,
             Observaciones = string.IsNullOrWhiteSpace(observaciones) ? null : observaciones.Trim(),
+            TurnoAperturaId = turnoAperturaId,
         };
     }
 
@@ -88,6 +97,12 @@ public class Pedido : Entidad
     /// <summary>Quien lo abrió. Sin pedidos.ver_todos, cada uno ve solo los suyos (RN-32).</summary>
     public Guid MeseroId { get; private set; }
     public Usuario Mesero { get; private set; } = null!;
+
+    /// <summary>
+    /// RN-153: la caja que estaba abierta al nacer el pedido. Solo es una referencia y no cambia: el dinero entra al turno
+    /// que cobra (Pago.TurnoCajaId). Null únicamente en los pedidos anteriores a esta regla.
+    /// </summary>
+    public Guid? TurnoAperturaId { get; private set; }
 
     public EstadoPedido Estado { get; private set; } = EstadoPedido.Abierto;
 

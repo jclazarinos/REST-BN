@@ -113,6 +113,27 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     });
 
     /// <summary>
+    /// Una caja en el local con un cajero propio (RN-42: uno por cajero), para que se puedan abrir pedidos (RN-152) sin
+    /// tocar el turno del cajero del test. Cerrada, sirve de referencia a los pedidos que se arman directo en la BD.
+    /// </summary>
+    public async Task<Guid> CrearCajaAsync(Guid localId, bool abierta = true)
+    {
+        var email = await CrearPersonalAsync("Cajero", localId);
+        return await ConDbAsync(async db =>
+        {
+            var turno = TurnoCaja.Abrir(localId, await db.Usuarios.Where(u => u.Email == email).Select(u => u.Id).SingleAsync(), 0m);
+            if (!abierta)
+            {
+                turno.Cerrar(0m, 0m, DateTime.UtcNow, null);
+            }
+
+            db.TurnosCaja.Add(turno);
+            await db.SaveChangesAsync();
+            return turno.Id;
+        });
+    }
+
+    /// <summary>
     /// Crea un usuario con el rol base indicado ("Mesero", "Cajero"…) en los locales dados
     /// (por defecto, el local principal). Devuelve su email; la contraseña es <see cref="PasswordPersonal"/>.
     /// </summary>

@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<IPedidoRepositorio, PedidoRepositorio>(); // RN-117: el agregado Pedido, siempre completo
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
+        services.AddScoped<ICandadoCaja, CandadoCaja>(); // RN-152 y RN-154
         services.AddScoped<INumeradorPedidos, NumeradorPedidos>();
         services.AddScoped<INumeradorComprobantes, NumeradorComprobantes>();
 

@@ -18,7 +18,7 @@ public sealed class PedidoAnularPagoTests
     /// <summary>Un pedido PorCobrar de 100 (un plato de 100).</summary>
     private static Pedido PorCobrar(decimal total = 100m)
     {
-        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
         p.AgregarDetalle(Guid.NewGuid(), 1, total, null, requiereCocina: false, Ahora);
         p.PedirCuenta();
         return p;
