@@ -127,6 +127,13 @@ public sealed class InventarioTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().GetAsync(Insumos)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await mesero.GetAsync(Insumos)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await mesero.GetAsync("/api/inventario/movimientos")).StatusCode);
+        var papa = await InsumoAsync(e, "Papa");
+        Assert.Equal(HttpStatusCode.Forbidden, (await ComprarAsync(mesero, (papa.Id, 1, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ContarAsync(mesero, papa.Id, 1, 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await mesero.PostAsJsonAsync(
+            "/api/inventario/mermas", new { insumoId = papa.Id, cantidad = 1, motivo = "Se cayó" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await mesero.PutAsJsonAsync($"{Insumos}/{papa.Id}/local", new { stockMinimo = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GuardarRecetaAsync(e.Encargado, Guid.NewGuid(), 1, (papa.Id, 1))).StatusCode);
         // El encargado mueve el stock de su sede, pero el catálogo y las recetas son de los dueños.
         Assert.Equal(HttpStatusCode.OK, (await e.Encargado.GetAsync(Insumos)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await e.Encargado.PostAsJsonAsync(Insumos, new { nombre = "Sal", unidad = "Gramo" })).StatusCode);
