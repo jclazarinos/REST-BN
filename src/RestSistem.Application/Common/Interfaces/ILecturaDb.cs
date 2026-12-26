@@ -15,7 +15,15 @@ public interface ILecturaDb
 
     IQueryable<Empresa> Empresas { get; }
 
+    IQueryable<Insumo> Insumos { get; }
+
     IQueryable<Mesa> Mesas { get; }
 
+    IQueryable<MovimientoInventario> MovimientosInventario { get; }
+
     IQueryable<Pedido> Pedidos { get; }
+
+    IQueryable<Producto> Productos { get; }
+
+    IQueryable<RecetaItem> RecetaItems { get; }
 }

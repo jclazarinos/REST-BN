@@ -8,6 +8,7 @@ using RestSistem.Application.Cocina;
 using RestSistem.Application.Comprobantes;
 using RestSistem.Application.Delivery;
 using RestSistem.Application.Documentos;
+using RestSistem.Application.Inventario;
 using RestSistem.Application.Locales;
 using RestSistem.Application.Mesas;
 using RestSistem.Application.Pedidos;
@@ -73,6 +74,9 @@ public static class DependencyInjection
         services.AddScoped<IPromocionService, PromocionService>();
         services.AddScoped<IPedidoPromocionService, PedidoPromocionService>();
         services.AddScoped<IReservaService, ReservaService>();
+
+        // Inventario (sus queries y commands los registra AddMediator)
+        services.AddScoped<DescontadorDeRecetas>(); // RN-156
 
         return services;
     }

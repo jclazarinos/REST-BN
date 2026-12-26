@@ -15,7 +15,15 @@ internal sealed class LecturaDb(AppDbContext db) : ILecturaDb
 
     public IQueryable<Empresa> Empresas => db.Empresas.AsNoTracking();
 
+    public IQueryable<Insumo> Insumos => db.Insumos.AsNoTracking();
+
     public IQueryable<Mesa> Mesas => db.Mesas.AsNoTracking();
 
+    public IQueryable<MovimientoInventario> MovimientosInventario => db.MovimientosInventario.AsNoTracking();
+
     public IQueryable<Pedido> Pedidos => db.Pedidos.AsNoTracking();
+
+    public IQueryable<Producto> Productos => db.Productos.AsNoTracking();
+
+    public IQueryable<RecetaItem> RecetaItems => db.RecetaItems.AsNoTracking();
 }

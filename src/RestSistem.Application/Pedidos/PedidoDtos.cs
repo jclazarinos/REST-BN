@@ -7,6 +7,10 @@ using RestSistem.Domain.Entities;
 
 namespace RestSistem.Application.Pedidos;
 
+/// <summary>
+/// EnviadoEn es el mismo en todos los platos de un envío: con él y RequiereCocina la caja o el mozo imprimen su comanda.
+/// RequiereCocina es de la carta (una gaseosa no va en la comanda), tenga o no el local pantalla de cocina (RN-162).
+/// </summary>
 public sealed record PedidoDetalleDto(
     Guid Id,
     Guid ProductoId,
@@ -16,7 +20,9 @@ public sealed record PedidoDetalleDto(
     decimal Importe,
     string? Nota,
     EstadoCocina EstadoCocina,
-    string? MotivoCancelacion);
+    string? MotivoCancelacion,
+    bool RequiereCocina,
+    DateTime EnviadoEn);
 
 /// <summary>CU-53: a nombre de quién está el pedido (Fase 2).</summary>
 public sealed record ClientePedidoDto(Guid Id, string Nombres, TipoCliente Tipo);
@@ -118,13 +124,16 @@ public sealed record CancelarPedidoRequest
 }
 
 /// <summary>
-/// CU-42. El motivo es opcional en la forma: si el plato sigue Pendiente no hace falta;
-/// si cocina ya lo empezó, lo exige la regla de negocio (RN-71, 422).
+/// CU-42 y RN-161. Preparado dice si la comida se perdió (merma) o vuelve al stock. bool? + [Required]: sin el "?", olvidarlo
+/// llegaría como false y devolvería al stock comida que ya se cocinó.
 /// </summary>
 public sealed record CancelarDetalleRequest
 {
-    [StringLength(PedidoDetalle.MotivoMaxLength)]
-    public string? Motivo { get; init; }
+    [Required, StringLength(PedidoDetalle.MotivoMaxLength)]
+    public required string Motivo { get; init; }
+
+    [Required]
+    public required bool? Preparado { get; init; }
 }
 
 /// <summary>

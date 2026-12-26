@@ -128,5 +128,14 @@ para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se 
 salón con el cliente y solo vale desde el día de la reserva (RN-145); el PUT exige la `version` leída (RN-144); el plano del salón
 avisa la próxima reserva de cada mesa sin datos del cliente (RN-146); una mesa no tiene dos reservas activas que se crucen: restricción de exclusión `ex_reservas_mesa_horario` con
 `btree_gist`, escrita a mano en la migración y traducida a 409 en `AppDbContext`).
+Inventario (`/api/inventario`: insumos globales con `insumos.gestionar` (solo dueños), stock, mínimo y costo por local, compras, mermas, conteos y
+movimientos con `inventario.operar`; `/api/productos/{id}/receta` con `insumos.gestionar`). El stock solo cambia con un método de `InsumoLocal`, que devuelve
+su movimiento (RN-155), y siempre dentro de `IAlmacenDeExistencias.CambiarAsync`, que bloquea las filas en orden (RN-157). `DescontadorDeRecetas` es la
+única función que descuenta una receta (RN-156).
+**Envío a cocina (RN-160 a RN-162):** Pedidos no conoce el inventario: publica `PlatosEnviados` y `PlatosAnulados` (`Application/Pedidos/Eventos`,
+`INotification` de Mediator) y los escucha `Application/Inventario/Eventos`. Se publican después de guardar y **dentro** de la transacción
+(`ICandadoCaja.CompartidoAsync` al enviar, `IUnidadDeTrabajo.EnTransaccionAsync` al anular): si el inventario falla, el pedido tampoco queda. Todo
+sitio nuevo que agregue platos usa `PlatosDelPedido.AgregarAsync` y publica `PlatosEnviados`. `locales.pantalla_cocina` está apagada por defecto: los
+platos nacen `Listo`. En los tests, `CrearLocalAsync` la enciende; `pantallaCocina: false` da el caso real.
 Pendiente (fuera del código): elegir los proveedores reales de SUNAT y de DNI/RUC.
 El estado al día de cada caso de uso y regla está en el Kanban del Venn Board.

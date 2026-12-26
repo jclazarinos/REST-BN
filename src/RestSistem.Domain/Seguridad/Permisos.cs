@@ -22,6 +22,7 @@ public static class Permisos
     public const string PedidosCrear = "pedidos.crear";
     public const string PedidosVerTodos = "pedidos.ver_todos";
     public const string PedidosCancelar = "pedidos.cancelar";
+    public const string PedidosAnularPlato = "pedidos.anular_plato";
     public const string PedidosAplicarDescuento = "pedidos.aplicar_descuento";
     public const string CocinaVer = "cocina.ver";
     public const string CocinaActualizar = "cocina.actualizar";
@@ -45,6 +46,10 @@ public static class Permisos
     public const string PromocionesAplicar = "promociones.aplicar";
     public const string ReservasGestionar = "reservas.gestionar";
 
+    // Inventario
+    public const string InsumosGestionar = "insumos.gestionar";
+    public const string InventarioOperar = "inventario.operar";
+
     public sealed record Definicion(string Codigo, string Modulo, string Descripcion);
 
     public static readonly IReadOnlyList<Definicion> Catalogo =
@@ -57,7 +62,8 @@ public static class Permisos
         new(MesasGestionar, "Salón", "Crear y editar las mesas del local"),
         new(PedidosCrear, "Pedidos", "Tomar pedidos y agregar platos"),
         new(PedidosVerTodos, "Pedidos", "Ver los pedidos de todo el local, no solo los propios"),
-        new(PedidosCancelar, "Pedidos", "Cancelar pedidos o platos ya enviados"),
+        new(PedidosCancelar, "Pedidos", "Cancelar un pedido completo"),
+        new(PedidosAnularPlato, "Pedidos", "Anular un plato ya enviado, indicando si se preparó"),
         new(PedidosAplicarDescuento, "Pedidos", "Aplicar descuentos a un pedido"),
         new(CocinaVer, "Cocina", "Ver la cola de cocina"),
         new(CocinaActualizar, "Cocina", "Cambiar el estado de los platos en preparación"),
@@ -74,5 +80,7 @@ public static class Permisos
         new(PromocionesGestionar, "Promociones", "Crear y editar las promociones y elegir en qué sedes aplican"),
         new(PromocionesAplicar, "Promociones", "Aplicar o quitar una promoción vigente a un pedido de su local"),
         new(ReservasGestionar, "Reservas", "Registrar, confirmar, cancelar y atender las reservas de su local"),
+        new(InsumosGestionar, "Inventario", "Crear insumos y armar las recetas de los productos (todas las sedes)"),
+        new(InventarioOperar, "Inventario", "Ver el stock de su local y registrar compras, mermas y conteos"),
     ];
 }

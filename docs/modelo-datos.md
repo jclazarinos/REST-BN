@@ -1,6 +1,6 @@
 # Modelo de datos: RestSistem
 
-> Estado: **v4.1** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base; v4.2 del 2026-12-19: `empresa` emisora única y emisor congelado en `comprobantes`, ver §4). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
+> Estado: **v4.3** (v3 aprobada el 2026-12-06; v3.1 del 2026-12-11: diseño detallado de la Carta, ver §2; v3.2 del 2026-12-14: diseño detallado de Salón y pedidos, ver §3; v3.3 del 2026-12-14: Cocina, tiempos del plato en `pedido_detalles`; v3.4 del 2026-12-15: Delivery, `entregas` con `motivo_fallo` y estado `Cancelada`; v3.5 del 2026-12-15: Caja, turnos, cuentas y pagos; v3.6 del 2026-12-15: Comprobantes, series por local y tipo, `descuento` global y bitácora con `operacion` y `resultado`; v3.7 del 2026-12-15: caché DNI/RUC con vigencia y upsert; v3.8 del 2026-12-16: Fase 2, `clientes` con consentimiento y anonimización, ver §6; v3.9 del 2026-12-16: `promociones`, `promocion_locales` y cliente y promoción congelada en `pedidos`; v4.0 del 2026-12-16: `reservas` con restricción de exclusión por mesa y horario; v4.1 del 2026-12-16: `roles.codigo` y reparto de permisos nuevos a los roles base; v4.2 del 2026-12-19: `empresa` emisora única y emisor congelado en `comprobantes`, ver §4; v4.3 del 2026-12-25: Inventario, ver §7). Cualquier cambio de tabla se refleja aquí antes de programarlo. Incluye: varios locales, permisos, carta por sede, cuenta dividida,
 > comprobantes con SUNAT (vía proveedor) y consulta de DNI/RUC.
 > Contexto: empresa con varios locales en Perú (boleta/factura SUNAT, IGV 18 %, Yape/Plin, delivery con terceros como InDrive).
 
@@ -72,6 +72,7 @@ erDiagram
 | codigo_sunat | varchar(4) NULL | código de establecimiento anexo ante SUNAT |
 | delivery_habilitado | boolean | funcionalidad activada o desactivada para este local |
 | reservas_habilitadas | boolean | ídem (fase 2) |
+| pantalla_cocina | boolean, `false` | RN-162: la cocina marca los platos en pantalla. Apagada, nacen `Listo` y la comanda solo se imprime |
 | activo | boolean | borrado lógico |
 
 `xmin` como versión (migración `ConcurrenciaFichas`, sin cambios en la tabla): el `PUT` la exige y responde 409 si cambió (RN-150).
@@ -103,10 +104,10 @@ codigo varchar(60) único · modulo varchar(40) · descripcion varchar(200).
 
 Catálogo inicial: `locales.gestionar`, `usuarios.gestionar`, `roles.gestionar`,
 `carta.gestionar` (crear productos, elegir en qué sedes se muestran y a qué precio), `carta.disponibilidad` (marcar "agotado hoy" en su local),
-`mesas.gestionar`, `pedidos.crear`, `pedidos.ver_todos`, `pedidos.cancelar`, `pedidos.aplicar_descuento`,
+`mesas.gestionar`, `pedidos.crear`, `pedidos.ver_todos`, `pedidos.cancelar` (el pedido completo), `pedidos.anular_plato`, `pedidos.aplicar_descuento`,
 `cocina.ver`, `cocina.actualizar`, `delivery.gestionar`, `caja.operar`, `caja.ver_cierres`, `pagos.registrar`, `cuentas.dividir`,
 `comprobantes.emitir`, `comprobantes.anular`, `reportes.ver`. Fase 2: `clientes.gestionar`, `promociones.gestionar`,
-`promociones.aplicar`, `reservas.gestionar`.
+`promociones.aplicar`, `reservas.gestionar`. Inventario: `insumos.gestionar` (solo dueños) e `inventario.operar`.
 
 **Siembra (RN-14 y RN-112):** en cada arranque, la tabla `permisos` se sincroniza con `Permisos.Catalogo`. Los roles base solo
 se crean si no hay roles, **pero** un permiso que aparece por primera vez se agrega, en ese mismo arranque y **una sola vez**, a
@@ -217,10 +218,14 @@ El número se obtiene con un upsert atómico: `INSERT … ON CONFLICT (local_id,
 | iniciado_en | timestamptz NULL | 🆕 v3.3: cuándo cocina lo empezó (NULL si saltó a Listo o no requiere cocina) |
 | listo_en | timestamptz NULL | |
 | entregado_en | timestamptz NULL | 🆕 v3.3: cuándo el mesero lo entregó |
-| motivo_cancelacion | varchar(200) NULL | 🆕 v3.2: obligatorio al cancelar un plato que ya estaba en preparación o listo |
+| motivo_cancelacion | varchar(200) NULL | Obligatorio al anular un plato (RN-161) |
 
 🆕 v3.2: un plato de un producto con `requiere_cocina = false` nace `Listo`. El producto debe estar publicado, visible, activo, con su categoría activa y no agotado hoy en el local (422).
-Cancelar un plato: si está `Pendiente`, basta `pedidos.crear`; si está `EnPreparacion` o `Listo`, exige `pedidos.cancelar` (403) y motivo; `Entregado` no se cancela (422).
+**Anular un plato (RN-161, cambia RN-71):** todo plato de un pedido ya se envió, así que en cualquier estado exige `pedidos.anular_plato` (Cajero y
+Administrador de local), motivo y `preparado`. Preparado: sus insumos pasan a merma. Si no: vuelven al stock. `Entregado` no se anula (422). Cancelar el
+pedido manda a merma todos sus platos, también los entregados.
+**Sin pantalla de cocina (RN-162):** `locales.pantalla_cocina = false` hace nacer `Listo` a todos los platos. Al apagarla, los `Pendiente` y `EnPreparacion`
+del local pasan a `Listo` en la misma transacción; la migración `AgregarEnvioACocina` hizo lo mismo con los que había.
 
 🆕 v3.3, cocina:
 - **Ciclo (RN-33), solo hacia adelante:** cocina (`cocina.actualizar`) hace `Pendiente → EnPreparacion → Listo` (puede saltar de `Pendiente` a `Listo`); el mesero (`pedidos.crear`) hace `Listo → Entregado`. No se retrocede: un error se corrige cancelando el plato. `Entregado` y `Cancelado` son finales (422).
@@ -493,6 +498,29 @@ Evita pagar o consultar dos veces el mismo documento y acelera la caja. Guarda *
   - **Llegada:** abre el pedido de Salón en la mesa, con el cliente, en el mismo `SaveChanges` que deja la reserva `Atendida`. Solo desde el día de la reserva, en fecha de Lima (RN-145).
 
 Solo agregan tablas nuevas y columnas NULL. ✅ Fase 2 completa. Se pueden incorporar después sin romper nada.
+
+---
+
+## 7. Inventario (v4.3, migración `AgregarInventario`)
+
+El **insumo** es global, como el producto; su **stock** es de cada sede. Cantidades en `numeric(14,3)`, siempre en la unidad del insumo.
+
+- ✅ `insumos`: nombre varchar(100) único · unidad (`Gramo`, `Mililitro`, `Unidad`) · activo · `xmin` como versión. La unidad no
+  cambia si el insumo ya está en una receta o tiene movimientos (422): las cantidades guardadas pasarían a significar otra cosa.
+- ✅ `insumo_locales`: **PK compuesta** (insumo_id, local_id), ambas Restrict · stock numeric(14,3) · stock_minimo ≥ 0 · costo numeric(14,6) ≥ 0.
+  Sin fila, el stock es 0. El stock **puede ser negativo** (RN-157): una venta no se frena porque falte registrar una compra.
+  Sin `xmin`: los cambios se ponen en fila con `SELECT … ORDER BY insumo_id FOR UPDATE` (`AlmacenDeExistencias`), para no darle un 409 al mozo.
+- ✅ `receta_items`: **PK compuesta** (producto_id Cascade, insumo_id Restrict) · cantidad numeric(12,3) > 0. Cambiar la receta mueve la
+  versión del producto. Una gaseosa es una receta de 1 unidad. Sin receta, el producto no descuenta nada.
+- ✅ `movimientos_inventario` (RN-155), no se edita ni se borra: local_id · insumo_id · tipo (`Compra`, `Venta`, `Merma`, `Ajuste`, `Anulacion`) ·
+  cantidad ≠ 0 con signo · stock_resultante · costo_unitario · motivo varchar(200) · usuario_id · pedido_detalle_id NULL (el plato que lo causó, con índice); todas las FK en Restrict. La suma de cantidades es
+  el stock. Índices (local_id, creado_en) y (local_id, insumo_id, creado_en).
+
+**Costo (RN-158):** promedio ponderado de las compras; con stock 0 o negativo vale el de la compra nueva.
+**Descontar (RN-156):** solo `DescontadorDeRecetas`. Lo llama el envío a cocina (RN-160): cada plato deja su propia salida,
+con `pedido_detalle_id`, en la misma transacción que guarda el pedido.
+**Anular (RN-161):** se deshace lo que dicen los movimientos del plato, no su receta de hoy. Siempre una `Anulacion` (+) y, si estaba preparado, además una
+`Merma` (−). Venta + Anulacion de un plato suma 0 cuando ya se anuló: no vuelve dos veces.
 
 ---
 

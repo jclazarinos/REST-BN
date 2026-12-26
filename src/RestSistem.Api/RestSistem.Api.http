@@ -69,7 +69,8 @@ Content-Type: application/json
   "nombre": "Sede Miraflores",
   "direccion": "Av. Larco 123, Miraflores",
   "codigoSunat": "0002",
-  "deliveryHabilitado": true
+  "deliveryHabilitado": true,
+  "pantallaCocina": false
 }
 
 ### Catálogo de permisos (roles.gestionar)
@@ -255,13 +256,14 @@ Content-Type: application/json
 POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/pedir-cuenta
 Authorization: Bearer {{token}}
 
-### Quitar un plato. Pendiente: sin motivo ({} o sin cuerpo). En cocina o listo: pedidos.cancelar y motivo
+### Anular un plato enviado (pedidos.anular_plato). preparado: true = merma; false = vuelve al stock
 POST {{host}}/api/pedidos/pega-aqui-id-del-pedido/detalles/pega-aqui-id-del-plato/cancelar
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "motivo": "El cliente cambió de opinión"
+  "motivo": "El cliente cambió de opinión",
+  "preparado": false
 }
 
 ### Descuento en soles (pedidos.aplicar_descuento). 0 lo quita; mayor que el subtotal → 422
@@ -627,3 +629,33 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
+
+### Inventario: insumos con el stock de mi local. Filtros: buscar, soloActivos, soloBajoMinimo
+GET {{host}}/api/inventario/insumos?soloBajoMinimo=true
+Authorization: Bearer {{token}}
+
+### Crear insumo (Gramo, Mililitro o Unidad)
+POST {{host}}/api/inventario/insumos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nombre": "Carne de res", "unidad": "Gramo" }
+
+### Compra: sube el stock y promedia el costo
+@insumoId = 00000000-0000-0000-0000-000000000000
+POST {{host}}/api/inventario/compras
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "motivo": "Mercado, boleta 001-123", "lineas": [{ "insumoId": "{{insumoId}}", "cantidad": 5000, "costoTotal": 160 }] }
+
+### Conteo: stockVisto es el que mostraba la pantalla (409 si ya cambió)
+POST {{host}}/api/inventario/conteos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "motivo": "Conteo del lunes", "lineas": [{ "insumoId": "{{insumoId}}", "contado": 4800, "stockVisto": 5000 }] }
+
+### Movimientos. Filtros: insumoId, tipo, desde, hasta
+GET {{host}}/api/inventario/movimientos?tipo=Ajuste
+Authorization: Bearer {{token}}

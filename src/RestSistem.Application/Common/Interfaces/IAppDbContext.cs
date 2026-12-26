@@ -56,5 +56,11 @@ public interface IAppDbContext
     DbSet<PromocionLocal> PromocionLocales { get; }
     DbSet<Reserva> Reservas { get; }
 
+    // Inventario
+    DbSet<Insumo> Insumos { get; }
+    DbSet<InsumoLocal> InsumoLocales { get; }
+    DbSet<RecetaItem> RecetaItems { get; }
+    DbSet<MovimientoInventario> MovimientosInventario { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

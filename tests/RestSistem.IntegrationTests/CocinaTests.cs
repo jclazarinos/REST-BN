@@ -168,7 +168,7 @@ public sealed class CocinaTests(ApiFactory api)
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato, e.Plato);
         var quitado = pedido.Detalles[0].Id;
-        (await e.Mesero.PostAsync($"/api/pedidos/{pedido.Id}/detalles/{quitado}/cancelar", null)).EnsureSuccessStatusCode();
+        (await e.Admin.PostAsJsonAsync($"/api/pedidos/{pedido.Id}/detalles/{quitado}/cancelar", new { motivo = "Se equivocó", preparado = false })).EnsureSuccessStatusCode();
         var otro = await PrepararAsync();
         await ParaLlevarAsync(otro.Mesero, otro.Plato);
 
@@ -291,7 +291,7 @@ public sealed class CocinaTests(ApiFactory api)
         var e = await PrepararAsync();
         var pedido = await ParaLlevarAsync(e.Mesero, e.Plato);
         var plato = PlatoDe(pedido, e.Plato);
-        (await e.Mesero.PostAsync($"/api/pedidos/{pedido.Id}/detalles/{plato}/cancelar", null)).EnsureSuccessStatusCode();
+        (await e.Admin.PostAsJsonAsync($"/api/pedidos/{pedido.Id}/detalles/{plato}/cancelar", new { motivo = "Se equivocó", preparado = false })).EnsureSuccessStatusCode();
 
         var resp = await MarcarAsync(e.Cocinero, plato, "EnPreparacion");
 

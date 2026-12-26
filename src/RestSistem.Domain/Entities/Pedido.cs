@@ -288,7 +288,7 @@ public class Pedido : Entidad
         CerradoEn = ahora;
     }
 
-    /// <summary>RN-71 (la parte del estado del plato). El permiso según el estado lo verifica el servicio.</summary>
+    /// <summary>RN-71 (la parte del estado del plato). Quién puede y si ya se preparó (RN-161) es cosa del command.</summary>
     public void CancelarDetalle(Guid detalleId, string? motivo)
     {
         if (!EstaActivo)
@@ -321,6 +321,15 @@ public class Pedido : Entidad
         var detalle = PlatoDe(detalleId);
         detalle.CambiarEstadoCocina(destino, ahora);
         return detalle;
+    }
+
+    /// <summary>RN-162: el local apagó su pantalla de cocina. Lo que seguía en la cola queda Listo: ya nadie lo marcaría.</summary>
+    public void LiberarDeCocina(DateTime ahora)
+    {
+        foreach (var plato in _detalles.Where(d => d.EstadoCocina is EstadoCocina.Pendiente or EstadoCocina.EnPreparacion))
+        {
+            plato.CambiarEstadoCocina(EstadoCocina.Listo, ahora);
+        }
     }
 
     /// <summary>CU-43 y RN-33: el mesero entrega un plato Listo.</summary>
