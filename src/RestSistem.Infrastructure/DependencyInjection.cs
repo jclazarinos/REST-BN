@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IAlmacenDeExistencias, AlmacenDeExistencias>(); // RN-157: el stock cambia con su fila bloqueada
 
         services.AddOptions<BaseDatosOptions>().BindConfiguration(BaseDatosOptions.Seccion);
+        services.AddScoped<ICandadoCaja, CandadoCaja>(); // RN-152 y RN-154
         services.AddScoped<INumeradorPedidos, NumeradorPedidos>();
         services.AddScoped<INumeradorComprobantes, NumeradorComprobantes>();
 

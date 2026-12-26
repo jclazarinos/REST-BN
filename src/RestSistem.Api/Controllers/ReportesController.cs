@@ -40,4 +40,15 @@ public sealed class ReportesController(IReporteService reportes) : ControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<IReadOnlyList<VentaMeseroDto>> Meseros([FromQuery] RangoFechasQuery query, CancellationToken ct) =>
         await reportes.MeserosAsync(query, ct);
+
+    /// <summary>
+    /// CU-69: por turno de caja, lo atendido (pedidos nacidos con él abierto) y lo cobrado. Los pedidos sin caja registrada
+    /// van en una fila sin turno: las dos columnas suman el total de ventas.
+    /// </summary>
+    [HttpGet("cajas")]
+    [ProducesResponseType<IReadOnlyList<VentaCajaDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<IReadOnlyList<VentaCajaDto>> Cajas([FromQuery] RangoFechasQuery query, CancellationToken ct) =>
+        await reportes.CajasAsync(query, ct);
 }

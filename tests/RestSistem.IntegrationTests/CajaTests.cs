@@ -202,6 +202,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Cobrar_con_turno_cerrado_422()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         await AbrirTurnoAsync(e.Cajero);
         (await e.Cajero.PostAsJsonAsync($"{Turnos}/actual/cerrar", new { montoDeclarado = 100m })).EnsureSuccessStatusCode();
         var pedido = await PorCobrarAsync(e, e.Gaseosa);
@@ -272,6 +273,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Dividir_en_partes_iguales_200()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Lomo, e.Cerveza); // 70
 
         var cuentas = await LeerCuentasAsync(await DividirAsync(e.Mesero, pedido.Id, new { modo = "PartesIguales", partes = 3 }));
@@ -285,6 +287,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Dividir_por_items_200()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e.Mesero, new[] { new { productoId = e.Cerveza, cantidad = 3 }, new { productoId = e.Lomo, cantidad = 1 } });
         var cervezas = pedido.Detalles.Single(d => d.ProductoId == e.Cerveza).Id;
         var lomo = pedido.Detalles.Single(d => d.ProductoId == e.Lomo).Id;
@@ -310,6 +313,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Montos_que_no_suman_el_total_422()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Lomo); // 60
         var resp = await DividirAsync(e.Mesero, pedido.Id,
             new { modo = "Montos", cuentas = new[] { new { monto = 30m }, new { monto = 20m } } });
@@ -320,6 +324,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Division_con_forma_invalida_400()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Lomo);
         Assert.Equal(HttpStatusCode.BadRequest, (await DividirAsync(e.Mesero, pedido.Id, new { modo = "PartesIguales" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await DividirAsync(e.Mesero, pedido.Id, new { modo = "Montos" })).StatusCode);
@@ -330,6 +335,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Dividir_pedido_abierto_422_y_con_pagos_422()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var abierto = (await (await e.Mesero.PostAsJsonAsync("/api/pedidos",
                 new { tipo = "ParaLlevar", detalles = new[] { new { productoId = e.Lomo } } }, Json.Opciones))
             .Content.ReadFromJsonAsync<PedidoDto>(Json.Opciones))!;
@@ -346,6 +352,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Deshacer_division_200_y_libera_el_total()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Lomo);
         (await DividirAsync(e.Mesero, pedido.Id, new { modo = "PartesIguales", partes = 2 })).EnsureSuccessStatusCode();
 
@@ -363,6 +370,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Cocinero_no_divide_403_y_pedido_ajeno_404()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Lomo);
         Assert.Equal(HttpStatusCode.Forbidden, (await DividirAsync(e.Cocinero, pedido.Id, new { modo = "Unica" })).StatusCode);
 
@@ -450,6 +458,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Pagar_sin_turno_abierto_422_y_pedido_abierto_422()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Gaseosa);
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
             (await PagarAsync(e.Cajero, pedido.Id, new { metodo = "Efectivo", monto = 5m })).StatusCode);
@@ -466,6 +475,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Turno_abierto_en_otro_local_422()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var otroLocal = await api.CrearLocalAsync();
         var email = await api.CrearPersonalAsync("Cajero", e.LocalId, otroLocal);
         var enOtroLocal = await api.CrearClienteAutenticadoAsync(email, ApiFactory.PasswordPersonal, otroLocal);
@@ -495,6 +505,7 @@ public sealed class CajaTests(ApiFactory api)
     public async Task Mesero_no_cobra_403()
     {
         var e = await PrepararAsync();
+        await api.CrearCajaAsync(e.LocalId); // la de otro cajero: solo permite abrir pedidos (RN-152)
         var pedido = await PorCobrarAsync(e, e.Gaseosa);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await PagarAsync(e.Mesero, pedido.Id, new { metodo = "Efectivo", monto = 5m })).StatusCode);

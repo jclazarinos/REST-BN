@@ -16,7 +16,7 @@ public sealed class TurnoCajaAjusteTests
     /// <summary>Un pago de 60 en Efectivo (el pedido queda Pagado) registrado en un turno de ayer.</summary>
     private static Pago PagoEnEfectivo(decimal monto = 60m)
     {
-        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
         p.AgregarDetalle(Guid.NewGuid(), 1, monto, null, requiereCocina: false, Ahora);
         p.PedirCuenta();
         return p.RegistrarPago(null, MetodoPago.Efectivo, monto, null, Guid.NewGuid(), Ahora);
@@ -56,7 +56,7 @@ public sealed class TurnoCajaAjusteTests
     [Fact]
     public void Pago_anulado_falla()
     {
-        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var p = Pedido.Abrir(Guid.NewGuid(), Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
         p.AgregarDetalle(Guid.NewGuid(), 1, 60m, null, requiereCocina: false, Ahora);
         p.PedirCuenta();
         var pago = p.RegistrarPago(null, MetodoPago.Efectivo, 60m, null, Guid.NewGuid(), Ahora);

@@ -69,3 +69,11 @@ public sealed record VentaProductoDto(Guid ProductoId, string Producto, int Cant
 
 /// <summary>CU-51: por quien abrió el pedido (en delivery, quien lo registró).</summary>
 public sealed record VentaMeseroDto(Guid MeseroId, string Mesero, int Pedidos, decimal Total, decimal TicketPromedio);
+
+/// <summary>
+/// CU-69 y RN-153: un turno de caja en las ventas del rango. Atendido: total de los pedidos que nacieron con él abierto;
+/// Cobrado: lo que entró en él, de cualquier pedido vendido. TurnoId, Cajero y AbiertoEn van null en la fila de los
+/// pedidos sin caja registrada (anteriores a RN-153).
+/// </summary>
+public sealed record VentaCajaDto(
+    Guid? TurnoId, string? Cajero, DateTime? AbiertoEn, int Pedidos, decimal Atendido, decimal Cobrado);

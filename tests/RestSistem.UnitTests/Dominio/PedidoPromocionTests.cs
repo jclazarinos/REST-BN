@@ -15,7 +15,7 @@ public sealed class PedidoPromocionTests
 
     private static Pedido ParaLlevar(params decimal[] platos)
     {
-        var p = Pedido.Abrir(Sede, Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null);
+        var p = Pedido.Abrir(Sede, Hoy, 1, TipoPedido.ParaLlevar, null, Guid.NewGuid(), null, Guid.NewGuid());
         foreach (var precio in platos)
         {
             Plato(p, precio);

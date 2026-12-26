@@ -7,9 +7,8 @@ namespace RestSistem.Application.Common.Interfaces;
 public interface INumeradorPedidos
 {
     /// <summary>
-    /// Atómico: dos llamadas simultáneas nunca reciben el mismo número. Se ejecuta en su propia sentencia,
-    /// así que si el pedido falla después, ese número queda sin usar (un hueco). Es aceptable: es el número
-    /// del pedido en el día, no un correlativo fiscal (los de comprobantes sí van en la misma transacción).
+    /// Atómico: dos llamadas simultáneas nunca reciben el mismo número. Se llama dentro de la transacción que abre el
+    /// pedido (ICandadoCaja, RN-152): si el pedido falla después, el número se deshace con ella.
     /// </summary>
     Task<int> SiguienteAsync(Guid localId, DateOnly fecha, CancellationToken ct);
 }

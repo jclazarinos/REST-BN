@@ -82,6 +82,7 @@ solo, una vez, en el arranque en que aparece (RN-112; los roles base se reconoce
 - **Tests con personal:** `api.CrearClientePersonalAsync("Mesero")` da un cliente autenticado con ese rol base en el local principal; `CrearPersonalAsync(rol, locales…)` y `CrearLocalAsync()` sirven para escenarios con varios locales.
 - **Versiones NuGet** solo en `Directory.Packages.props` (línea 10.0.x; EF/ASP.NET 11 requieren net11.0). En los `.csproj` no se pone `Version`.
 - **Tests:** cada endpoint nuevo lleva tests de integración que cubran el camino feliz, 400, 401/403, 404 y 409 cuando apliquen. Usa `Json.Unico("prefijo")` para datos únicos, porque la BD se comparte entre tests.
+- **Caja abierta (RN-152 a RN-154):** todo sitio que abra un pedido lo hace dentro de `ICandadoCaja.CompartidoAsync` y toma su caja con `CajaAbierta.ExigirAsync` (422 sin caja; antes de pedir el número). Cerrar un turno va en `ExclusivoAsync`: la última caja del local no se cierra con pedidos sin cobrar. En los tests, `api.CrearCajaAsync(localId)` abre una caja con un cajero propio.
 
 ## Definición de "terminado"
 
@@ -118,7 +119,7 @@ uno por pago; no toca ese cierre ni el esperado del turno abierto, solo los repo
 Pendiente o la baja que SUNAT aún no aceptó (`bajaPendiente`, se deduce de la bitácora, RN-140); ver acepta `comprobantes.emitir` o `comprobantes.anular` (`Politicas`);
 empresa emisora única en `/api/empresa` con `locales.gestionar`, copiada en cada comprobante al emitir, RN-127; cada cuenta lista sus comprobantes vigentes)
 DNI/RUC (`GET /api/documentos/{tipo}/{numero}` con caché y vigencia detrás de `IConsultaDocumentos`; autocompletado al emitir)
-y Reportes (`/api/reportes/ventas`, `/productos` y `/meseros`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
+y Reportes (`/api/reportes/ventas`, `/productos`, `/meseros` y `/cajas`: solo pedidos Pagado por día de operación; todas las secciones cuadran).
 Fase 2: Clientes (`/api/clientes` con `clientes.gestionar`: cartera global de clientes y colaboradores, documento único, consentimiento
 para promociones según la Ley 29733, nombre desde el DNI/RUC, y sin DELETE: se anonimiza; el PUT exige la `version` leída, 409 si cambió, RN-142) y Promociones (`/api/promociones` con
 `promociones.gestionar`, solo dueños: porcentaje o monto fijo, fechas de Lima, sedes y público, con `situacion` (RN-141) y `usada`; `PUT /api/pedidos/{id}/cliente` y

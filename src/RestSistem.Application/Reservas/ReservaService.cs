@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using RestSistem.Application.Caja;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Tiempo;
@@ -30,6 +31,8 @@ internal sealed class ReservaService(
     IAppDbContext db,
     IUsuarioActual actual,
     INumeradorPedidos numerador,
+    ICandadoCaja candado,
+    CajaAbierta caja,
     ConfiguracionReservas configuracion,
     TimeProvider reloj) : IReservaService
 {
@@ -145,16 +148,20 @@ internal sealed class ReservaService(
             .FirstAsync(ct);
 
         var hoy = reloj.HoyEnLima();
-        var numero = await numerador.SiguienteAsync(reserva.LocalId, hoy, ct);
-        var pedido = Pedido.Abrir(reserva.LocalId, hoy, numero, TipoPedido.Salon, mesaId, actual.Id, reserva.Nota);
-        if (cliente.AnonimizadoEn is null) // si pidió suprimir sus datos después de reservar, el pedido va sin cliente
+        await candado.CompartidoAsync(reserva.LocalId, async () =>
         {
-            pedido.AsignarCliente(reserva.ClienteId, cliente.Tipo);
-        }
+            var turnoId = await caja.ExigirAsync(reserva.LocalId, ct); // RN-152: sin caja, la reserva queda como estaba
+            var numero = await numerador.SiguienteAsync(reserva.LocalId, hoy, ct);
+            var pedido = Pedido.Abrir(reserva.LocalId, hoy, numero, TipoPedido.Salon, mesaId, actual.Id, reserva.Nota, turnoId);
+            if (cliente.AnonimizadoEn is null) // si pidió suprimir sus datos después de reservar, el pedido va sin cliente
+            {
+                pedido.AsignarCliente(reserva.ClienteId, cliente.Tipo);
+            }
 
-        reserva.RegistrarLlegada(pedido.Id, mesaId);
-        db.Pedidos.Add(pedido);
-        await db.SaveChangesAsync(ct);
+            reserva.RegistrarLlegada(pedido.Id, mesaId);
+            db.Pedidos.Add(pedido);
+            return await db.SaveChangesAsync(ct);
+        }, ct);
         return await ObtenerAsync(id, ct);
     }
 

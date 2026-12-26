@@ -33,6 +33,7 @@ public sealed class ReservasTests(ApiFactory api)
     private async Task<Escenario> PrepararAsync(bool reservasHabilitadas = true)
     {
         var localId = await api.CrearLocalAsync(reservasHabilitadas: reservasHabilitadas);
+        await api.CrearCajaAsync(localId); // RN-152: sin caja abierta no se abren pedidos
         var admin = await PersonalDeAsync("Administrador de local", localId);
         var cajero = await PersonalDeAsync("Cajero", localId);
 

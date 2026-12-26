@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<IDeliveryService, DeliveryService>();
 
         // Caja
+        services.AddScoped<CajaAbierta>(); // RN-152 y RN-153: compartida por Salón, Delivery y Reservas
         services.AddScoped<ITurnoService, TurnoService>();
         services.AddScoped<ICobroService, CobroService>();
 

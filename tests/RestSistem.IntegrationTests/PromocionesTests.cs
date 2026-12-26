@@ -33,6 +33,7 @@ public sealed class PromocionesTests(ApiFactory api)
     {
         var duenio = await api.CrearClienteAutenticadoAsync(); // super admin: los dueños
         var localId = await api.CrearLocalAsync();
+        await api.CrearCajaAsync(localId); // RN-152: sin caja abierta no se abren pedidos
         var categoria = (await (await duenio.PostAsJsonAsync("/api/categorias", new { nombre = Json.Unico("Promos") }))
             .Content.ReadFromJsonAsync<CategoriaDto>(Json.Opciones))!;
 

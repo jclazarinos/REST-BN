@@ -37,6 +37,7 @@ public sealed class PedidosTests(ApiFactory api)
     {
         var superAdmin = await api.CrearClienteAutenticadoAsync();
         var localId = await api.CrearLocalAsync();
+        await api.CrearCajaAsync(localId); // RN-152: sin caja abierta no se abren pedidos
 
         var categoria = (await (await superAdmin.PostAsJsonAsync("/api/categorias", new { nombre = Json.Unico("Pedidos") }))
             .Content.ReadFromJsonAsync<CategoriaDto>(Json.Opciones))!;

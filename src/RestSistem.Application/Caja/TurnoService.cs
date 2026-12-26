@@ -11,6 +11,7 @@ namespace RestSistem.Application.Caja;
 public interface ITurnoService
 {
     Task<TurnoDto> AbrirAsync(AbrirTurnoRequest request, CancellationToken ct);
+    Task<EstadoCajaDto> EstadoAsync(CancellationToken ct);
     Task<TurnoDto> ObtenerActualAsync(CancellationToken ct);
     Task<TurnoDto> CerrarAsync(CerrarTurnoRequest request, CancellationToken ct);
     Task<ResultadoPaginado<TurnoResumenDto>> ListarAsync(ListarTurnosQuery query, CancellationToken ct);
@@ -23,7 +24,7 @@ public interface ITurnoService
 /// Turnos de caja. Abrir, ver el propio y cerrar son del cajero sobre SU turno (caja.operar); ver los cierres del local
 /// es de quien supervisa (caja.ver_cierres). Los permisos los exige el controller.
 /// </summary>
-internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, TimeProvider reloj) : ITurnoService
+internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, ICandadoCaja candado, TimeProvider reloj) : ITurnoService
 {
     /// <summary>CU-29 y RN-42: un turno abierto por cajero, en el local de la sesión.</summary>
     public async Task<TurnoDto> AbrirAsync(AbrirTurnoRequest request, CancellationToken ct)
@@ -46,6 +47,13 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
         return await DetalleAsync(db.TurnosCaja.Where(t => t.Id == turno.Id), ct);
     }
 
+    /// <summary>CU-68: si el local de la sesión puede recibir pedidos nuevos (RN-152).</summary>
+    public async Task<EstadoCajaDto> EstadoAsync(CancellationToken ct)
+    {
+        var localId = actual.LocalId ?? throw new AccesoDenegadoException("Elige un local para ver si hay caja abierta.");
+        return new EstadoCajaDto(await db.TurnosCaja.AnyAsync(t => t.LocalId == localId && t.CerradoEn == null, ct));
+    }
+
     /// <summary>CU-46: el turno abierto del cajero, con lo cobrado y el efectivo esperado hasta ahora.</summary>
     public async Task<TurnoDto> ObtenerActualAsync(CancellationToken ct) =>
         await DetalleAsync(DelCajero(), ct);
@@ -53,19 +61,55 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
     /// <summary>
     /// CU-30 y RN-44: esperado = inicial + efectivo del turno, sumado en la BD. Si mientras tanto se guarda un cobro en
     /// este turno, el xmin cambió y este cierre responde 409 (RN-86): nunca se cierra con un esperado que omite un pago.
+    /// RN-154: la última caja del local no se cierra con pedidos sin cobrar. El candado ordena este cierre con otros
+    /// cierres y con los pedidos que se están abriendo.
     /// </summary>
     public async Task<TurnoDto> CerrarAsync(CerrarTurnoRequest request, CancellationToken ct)
     {
         var turno = await DelCajero().FirstOrDefaultAsync(ct)
             ?? throw new NoEncontradoException("Turno de caja abierto del usuario", actual.Id);
 
-        var efectivo = await db.Pagos
-            .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null) // RN-125
-            .SumAsync(p => p.Monto, ct);
-        turno.Cerrar(request.MontoDeclarado!.Value, turno.MontoInicial + efectivo, reloj.GetUtcNow().UtcDateTime, request.Observaciones);
+        await candado.ExclusivoAsync(turno.LocalId, async () =>
+        {
+            await ExigirQueNoDejePedidosSinCajaAsync(turno, ct);
 
-        await db.SaveChangesAsync(ct);
+            var efectivo = await db.Pagos
+                .Where(p => p.TurnoCajaId == turno.Id && p.Metodo == MetodoPago.Efectivo && p.AnuladoEn == null) // RN-125
+                .SumAsync(p => p.Monto, ct);
+            turno.Cerrar(request.MontoDeclarado!.Value, turno.MontoInicial + efectivo, reloj.GetUtcNow().UtcDateTime, request.Observaciones);
+            return await db.SaveChangesAsync(ct);
+        }, ct);
         return await DetalleAsync(db.TurnosCaja.Where(t => t.Id == turno.Id), ct);
+    }
+
+    /// <summary>
+    /// RN-154. Se mira el local DEL TURNO, no el de la sesión: el cajero puede cerrarlo desde otra sede. El mensaje nombra
+    /// los más antiguos con su fecha, porque uno de otro día no está en la lista de hoy.
+    /// </summary>
+    private async Task ExigirQueNoDejePedidosSinCajaAsync(TurnoCaja turno, CancellationToken ct)
+    {
+        const int Nombrados = 5;
+
+        if (await db.TurnosCaja.AnyAsync(t => t.LocalId == turno.LocalId && t.Id != turno.Id && t.CerradoEn == null, ct))
+        {
+            return;
+        }
+
+        var sinCobrar = db.Pedidos.Where(p => p.LocalId == turno.LocalId
+            && (p.Estado == EstadoPedido.Abierto || p.Estado == EstadoPedido.PorCobrar));
+        var cantidad = await sinCobrar.CountAsync(ct);
+        if (cantidad == 0)
+        {
+            return;
+        }
+
+        var primeros = await sinCobrar.OrderBy(p => p.Fecha).ThenBy(p => p.Numero).Take(Nombrados)
+            .Select(p => new { p.Fecha, p.Numero }).ToListAsync(ct);
+        var cuales = string.Join(", ", primeros.Select(p => $"#{p.Numero} del {p.Fecha:dd/MM}"));
+        var resto = cantidad > Nombrados ? $" y {cantidad - Nombrados} más" : "";
+        throw new ReglaNegocioException(
+            $"Es la última caja abierta del local y {(cantidad == 1 ? "queda 1 pedido" : $"quedan {cantidad} pedidos")} sin cobrar "
+            + $"({cuales}{resto}). Cóbralos, o pide a un administrador que los cancele con su motivo, y vuelve a cerrar.");
     }
 
     /// <summary>CU-31: los turnos del local, del más reciente al más antiguo. Filtra, cuenta y pagina en la BD.</summary>
@@ -142,7 +186,34 @@ internal sealed class TurnoService(IAppDbContext db, IUsuarioActual actual, Time
                 select a)
             .ToListAsync(ct);
 
-        return TurnoDto.Desde(resumen, totales, ajustes, posteriores);
+        return TurnoDto.Desde(resumen, totales, ajustes, posteriores, await AtendidoAsync(resumen, ct));
+    }
+
+    /// <summary>
+    /// RN-153: los pedidos que nacieron con esta caja abierta y dónde se cobraron. Se calcula en vivo (puede cambiar después
+    /// del cierre) y no toca el cuadre. Consultas planas que se combinan aquí, como en ReporteService.
+    /// </summary>
+    private async Task<AtendidoDto> AtendidoAsync(TurnoResumenDto turno, CancellationToken ct)
+    {
+        var pedidos = db.Pedidos.AsNoTracking().Where(p => p.TurnoAperturaId == turno.Id);
+        var cantidad = await pedidos.CountAsync(ct);
+        var cancelados = await pedidos.CountAsync(p => p.Estado == EstadoPedido.Cancelado, ct);
+
+        var descuentos = await pedidos.Where(p => p.Estado != EstadoPedido.Cancelado).SumAsync(p => p.Descuento, ct);
+        var bruto = await db.PedidoDetalles
+            .Where(d => d.Pedido.TurnoAperturaId == turno.Id && d.Pedido.Estado != EstadoPedido.Cancelado
+                && d.EstadoCocina != EstadoCocina.Cancelado)
+            .SumAsync(d => d.Cantidad * d.PrecioUnitario, ct);
+        var total = bruto - descuentos;
+
+        var pagos = from pago in db.Pagos
+                    join cuenta in db.Cuentas on pago.CuentaId equals cuenta.Id
+                    where cuenta.Pedido.TurnoAperturaId == turno.Id && pago.AnuladoEn == null // RN-125
+                    select pago;
+        var aqui = await pagos.Where(p => p.TurnoCajaId == turno.Id).SumAsync(p => p.Monto, ct);
+        var enOtras = await pagos.Where(p => p.TurnoCajaId != turno.Id).SumAsync(p => p.Monto, ct);
+
+        return new AtendidoDto(cantidad, cancelados, total, aqui, enOtras, total - aqui - enOtras, turno.TotalCobrado - aqui);
     }
 
     private IQueryable<AjusteDto> ProyectarAjustes(IQueryable<AjusteCaja> ajustes) =>

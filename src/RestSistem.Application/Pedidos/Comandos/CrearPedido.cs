@@ -1,5 +1,6 @@
 using Mediator;
 
+using RestSistem.Application.Caja;
 using RestSistem.Application.Common.Exceptions;
 using RestSistem.Application.Common.Interfaces;
 using RestSistem.Application.Common.Tiempo;
@@ -21,6 +22,8 @@ internal sealed class CrearPedidoHandler(
     ILecturaDb lectura,
     IUsuarioActual actual,
     INumeradorPedidos numerador,
+    ICandadoCaja candado,
+    CajaAbierta caja,
     PlatosDelPedido platos,
     TimeProvider reloj) : ICommandHandler<CrearPedidoCommand, PedidoDto>
 {
@@ -44,14 +47,21 @@ internal sealed class CrearPedidoHandler(
         var hoy = reloj.HoyEnLima();
         var ofertas = await platos.OfertasDisponiblesAsync(localId, datos.Detalles, hoy, ct);
 
-        // El número se pide al final, cuando todo lo validable ya se validó: así casi nunca se desperdicia uno.
-        var numero = await numerador.SiguienteAsync(localId, hoy, ct);
-        var pedido = Pedido.Abrir(localId, hoy, numero, tipo, datos.MesaId, actual.Id, datos.Observaciones);
-        platos.Agregar(pedido, datos.Detalles, ofertas);
+        // RN-152: con el candado, la caja que se ve abierta sigue abierta cuando el pedido se confirma.
+        var pedidoId = await candado.CompartidoAsync(localId, async () =>
+        {
+            var turnoId = await caja.ExigirAsync(localId, ct);
 
-        pedidos.Agregar(pedido); // RN-117
-        await unidad.GuardarAsync(ct); // RN-118. Si otro mesero ganó la mesa en este instante: 409 (lo traduce AppDbContext)
-        return await PedidoLectura.ObtenerAsync(lectura, actual, pedido.Id, ct);
+            // El número se pide al final, cuando todo lo validable ya se validó: así casi nunca se desperdicia uno.
+            var numero = await numerador.SiguienteAsync(localId, hoy, ct);
+            var pedido = Pedido.Abrir(localId, hoy, numero, tipo, datos.MesaId, actual.Id, datos.Observaciones, turnoId);
+            platos.Agregar(pedido, datos.Detalles, ofertas);
+
+            pedidos.Agregar(pedido); // RN-117
+            await unidad.GuardarAsync(ct); // RN-118. Si otro mesero ganó la mesa en este instante: 409 (lo traduce AppDbContext)
+            return pedido.Id;
+        }, ct);
+        return await PedidoLectura.ObtenerAsync(lectura, actual, pedidoId, ct);
     }
 
     /// <summary>RN-27 (salón con mesa); RN-65 y RN-64 en ReglasMesa (compartidas con CambiarMesa). Solo lee: ILecturaDb.</summary>
